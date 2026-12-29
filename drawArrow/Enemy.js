@@ -20,24 +20,42 @@ class Enemy {
 	}
 
 	walk() {
-		const goal = map.wayTo(this, player);
+		const goal = this.walkGoal();
 		const dx = goal.x - this.x, dy = goal.y - this.y;
 		const d = Math.hypot(dx, dy) || 1;
 		const v = perTick(this.tune.speed) + this.bonus;
 		const sep = this.separate();
+		const { wallSpace } = this.tune;
+		if (wallSpace) {
+			const away = map.awayFromWalls(this, wallSpace);
+			// Só desvia para o lado: a parte que o empurraria para trás faria ele travar no obstáculo
+			const back = Math.min((away.x * dx + away.y * dy) / d, 0);
+			away.x -= back * dx / d;
+			away.y -= back * dy / d;
+			sep.x += away.x * v * 0.8;
+			sep.y += away.y * v * 0.8;
+		}
 		if (d > 1) this.angle = turn(this.angle, Math.atan2(dy, dx), 0.18);
 		this.x += dx / d * v + sep.x;
 		this.y += dy / d * v + sep.y;
-		map.push(this);
+		this.collide();
 	}
 
-	// Empurra para longe dos vizinhos, para não virar um bolo só
+	walkGoal() {
+		return map.wayTo(this, player);
+	}
+
+	// Sai de dentro da parede. Devolve true se encostou
+	collide() {
+		return map.push(this);
+	}
+
+	// A "separação" dos boids: empurra para longe dos vizinhos, para não virar um bolo só
 	separate() {
-		const min = this.dmt * 1.5;
 		let x = 0, y = 0;
 		for (const other of enemies) {
 			const dx = this.x - other.x, dy = this.y - other.y;
-			const d2 = dx * dx + dy * dy;
+			const d2 = dx * dx + dy * dy, min = (this.tune.space + other.tune.space) / 2;
 			if (d2 > 0 && d2 < min * min) {
 				const d = Math.sqrt(d2);
 				x += dx / d;
@@ -260,29 +278,48 @@ class Mage extends Archer {
 }
 
 //////////////////////////////////////////////////////////////////
-// Chefe das ruínas: de tempos em tempos investe em linha reta.
-// Se bater numa parede fica tonto e leva dano dobrado
+// Chefe do jardim: de longe investe em linha reta, de perto varre em leque com a lança.
+// Se bater numa parede na investida fica tonto e leva dano dobrado
 class Knight extends Enemy {
 	constructor(x, y) {
 		super(x, y, 'knight');
 		this.score = 60;
 		this.state = 'walk';
 		this.timer = seconds(1.5);		// Tempo até a primeira investida
+		this.sweepWait = 0;				// Tempo até poder dar outro leque
 		this.spawnP = addMinionSpawn(null, 6, { soldier: 1, lancer: 1 });
 	}
 
 	behavior() {
 		const t = this.tune;
 		if (this.timer > 0) this.timer--;
+		if (this.sweepWait > 0) this.sweepWait--;
 		switch (this.state) {
 			case 'walk':
-				if (this.timer === 0 && this.distanceToPlayer() > t.range && map.clear(this, player)) this.setState('windup', t.aim);
-				else if (this.distanceToPlayer() > 90) this.walk();
-				else this.angle = turn(this.angle, this.angleToPlayer(), 0.06);
+				if (this.distanceToPlayer() < t.sweepRange && map.clear(this, player, map.tall, 2)) {
+					this.timer = 0;		// Alcançou: se o player fugir daqui, a investida já está pronta
+					this.angle = turn(this.angle, this.angleToPlayer(), radians(perTick(t.turnSpeed)));
+					if (this.sweepWait === 0) this.setState('sweepAim', t.sweepAim);
+				}
+				else if (this.timer === 0 && this.distanceToPlayer() > t.range && this.isFacing() && this.hasLane()) this.setState('windup', t.aim);
+				else this.walk();
 				break;
-			case 'windup':	// Segue o player e trava a direção um pouco antes de sair
-				if (this.timer > seconds(t.lock)) this.angle = turn(this.angle, this.angleToPlayer(), radians(perTick(t.turnSpeed)));
-				if (this.timer === 0) this.setState('charge', t.attackTime);
+			case 'sweepAim':	// Acompanha o player na primeira metade e trava na segunda
+				if (this.timer > seconds(t.sweepAim / 2)) this.angle = turn(this.angle, this.angleToPlayer(), radians(perTick(t.turnSpeed)));
+				if (this.timer === 0) this.setState('sweep', t.sweepTime);
+				break;
+			case 'sweep':
+				if (this.inSweep(player)) player.hurt();
+				if (this.timer > 0) break;
+				this.sweepWait = seconds(t.sweepRest);
+				this.setState('walk', 0);
+				break;
+			case 'windup':	// Segue o player e trava a direção um pouco antes de sair. Não vira a mira para dentro de parede
+				if (this.timer > seconds(t.lock) && this.hasLane()) this.angle = turn(this.angle, this.aimAngle(), radians(perTick(t.turnSpeed)));
+				if (this.timer > 0) break;
+				// Parede logo à frente, antes do player: desiste, se ajeita e tenta de novo
+				if (map.freeRun(map.roomFor(this, this.halfWidth), this.angle, this.halfWidth - 1) < Math.min(t.runway, this.distanceToPlayer())) this.setState('walk', 0.4);
+				else this.setState('charge', t.attackTime);
 				break;
 			case 'charge':
 				this.charge();
@@ -292,12 +329,72 @@ class Knight extends Enemy {
 		}
 	}
 
+	// Dentro do leque, contando o corpo do player, e sem parede no meio
+	inSweep(p) {
+		const { sweepReach, sweepArc } = this.tune, r = p.dmt / 2;
+		const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy);
+		if (d > sweepReach + r) return false;
+		const off = Math.abs(turn(0, Math.atan2(dy, dx) - this.angle, Math.PI));
+		return off < radians(sweepArc) / 2 + Math.asin(Math.min(r / Math.max(d, r), 1)) && map.clear(this, p, map.tall, 2);
+	}
+
+	// Onde a lança está no golpe: de um lado ao outro do leque
+	sweepAngle() {
+		const { sweepArc, sweepTime } = this.tune;
+		const done = this.state === 'sweep' ? 1 - this.timer / Math.max(seconds(sweepTime), 1) : 0;
+		return radians(sweepArc) * (0.5 - done);
+	}
+
+	get halfWidth() {
+		return this.dmt / 2 + 4;
+	}
+
+	// Quem está colado na parede não deixa espaço para o cavalo passar pelo centro dele.
+	// Então o alvo é o lugar mais perto do player em que o cavalo cabe: ainda pega nele, e corre paralelo à parede
+	target() {
+		return map.roomFor(player, this.halfWidth);
+	}
+
+	// Caminho reto até o alvo em que o cavalo inteiro passa
+	hasLane() {
+		return map.clear(map.roomFor(this, this.halfWidth), this.target(), map.solid, this.halfWidth - 1);
+	}
+
+	aimAngle() {
+		const t = this.target();
+		return Math.atan2(t.y - this.y, t.x - this.x);
+	}
+
+	isFacing() {
+		return Math.cos(this.aimAngle() - this.angle) > 0.94;
+	}
+
+	walkGoal() {
+		return map.wayTo(map.roomFor(this, this.halfWidth), this.target(), this.halfWidth - 1);
+	}
+
+	// O corpo é comprido: a garupa e o focinho também batem na parede, não só o centro
+	collide() {
+		const c = Math.cos(this.angle), s = Math.sin(this.angle);
+		let touched = false;
+		for (const d of [0, -14, 22]) {
+			const x = this.x + c * d, y = this.y + s * d, p = { x, y };
+			if (!map.push(p)) continue;
+			touched = true;
+			this.x += p.x - x;
+			this.y += p.y - y;
+		}
+		return touched;
+	}
+
 	charge() {
 		const v = perTick(this.tune.attackSpeed), n = Math.ceil(v / 5);
 		for (let i = 0; i < n; i++) {
-			this.x += Math.cos(this.angle) * v / n;
-			this.y += Math.sin(this.angle) * v / n;
-			if (map.push(this)) {
+			const c = Math.cos(this.angle), s = Math.sin(this.angle), { x, y } = this;
+			this.x += c * v / n;
+			this.y += s * v / n;
+			// De raspão ele desliza na parede; só fica tonto se a batida for de frente
+			if (this.collide() && (this.x - x) * c + (this.y - y) * s < v / n * 0.5) {
 				shake = 14;
 				return this.setState('stunned', this.tune.stun);
 			}
@@ -329,6 +426,8 @@ class Knight extends Enemy {
 			case 'windup': return [img.knight, 4];
 			case 'charge': return [img.knight, 5 + Math.floor(ticks / 5) % 2];
 			case 'stunned': return [img.knight, 7];
+			case 'sweepAim':
+			case 'sweep': return [img.knight, 8];
 		}
 		return [img.knight, this.walkFrame()];
 	}
@@ -338,6 +437,7 @@ class Knight extends Enemy {
 	}
 
 	showWarning() {
+		if (this.state === 'sweepAim') drawFan(this.x, this.y, this.angle, this.tune.sweepReach, radians(this.tune.sweepArc));
 		if (this.state !== 'windup') return;
 		// A faixa vai até onde ele vai parar: numa parede ou na borda
 		let d = 40;
@@ -346,16 +446,29 @@ class Knight extends Enemy {
 			const x = this.x + c * d, y = this.y + s * d;
 			if (x < 0 || x > W || y < 0 || y > H || map.solid[map.cell(x, y)]) break;
 		}
-		drawLane(this.x, this.y, this.angle, 40, d, 11);
+		drawLane(this.x, this.y, this.angle, 40, d, this.dmt / 2);
 	}
 
 	show(k) {
 		super.show(k);
+		if (this.state === 'sweepAim' || this.state === 'sweep') this.showSweep();
 		if (this.state !== 'stunned') return;
 		for (let i = 0; i < 3; i++) { // Estrelinhas de tonto
 			const a = ticks / 12 + i * Math.PI * 2 / 3;
 			star(this.x + Math.cos(a) * 17, this.y - 20 + Math.sin(a) * 6, 5, true);
 		}
+	}
+
+	showSweep() {
+		const { sweepReach, sweepArc } = this.tune, a = this.angle + this.sweepAngle();
+		if (this.state === 'sweep') { // Rastro da lança
+			ctx.fillStyle = 'rgba(235,245,250,.4)';
+			ctx.beginPath();
+			ctx.arc(this.x, this.y, sweepReach, a, this.angle + radians(sweepArc) / 2);
+			ctx.arc(this.x, this.y, sweepReach * 0.45, this.angle + radians(sweepArc) / 2, a, true);
+			ctx.fill();
+		}
+		drawSprite(img.lance, 0, this.x, this.y, a, sweepReach - 40);
 	}
 
 	die() {

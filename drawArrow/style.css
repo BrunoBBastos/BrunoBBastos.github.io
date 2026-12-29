@@ -34,12 +34,28 @@ canvas {
   padding: 0 10px;
   pointer-events: none;
 }
-#btnPause {
+#touch button {
   pointer-events: auto;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   background: rgba(0, 0, 0, .6);
   border: 2px solid #828282;
+}
+#btnPause {
+  margin-right: auto;
+}
+#touch .skill {
+  background: rgba(0, 0, 0, .6) url(icons.png) 2px center / auto 44px no-repeat;
+  image-rendering: pixelated;
+}
+#touch .skill + .skill {
+  background-position-x: -42px;
+}
+#touch .skill:disabled {
+  opacity: .4;
+}
+#touch .skill.armed {
+  border-color: #ffd300;
 }
 #btnPause::before { /* Duas barras; vira triangulo quando pausado */
   content: '';

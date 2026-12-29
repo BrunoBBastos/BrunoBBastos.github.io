@@ -52,6 +52,7 @@ const canvas = document.getElementById('game');
 const stickEl = document.getElementById('stick');
 const touchEl = document.getElementById('touch');
 const btnPause = document.getElementById('btnPause');
+const skillButtons = [...document.querySelectorAll('.skill')];
 let isTouch = matchMedia('(pointer: coarse)').matches;
 
 // Posição na área visível. A mira usa esta, e não a do mundo, para a câmera andando não mexer na puxada
@@ -119,7 +120,7 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
 	if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, select, textarea')) return;
 	if (DIRECTIONS[e.code]) input.keys.add(e.code);
-	else if (!['Space', 'Escape', 'Enter', 'KeyP', 'KeyB'].includes(e.code)) return;
+	else if (!['KeyQ', 'KeyE', 'Space', 'Escape', 'Enter', 'KeyP', 'KeyB'].includes(e.code)) return;
 	e.preventDefault();
 	if (e.repeat) return;
 	keyActions[mode]?.[e.code]?.();
@@ -132,6 +133,7 @@ addEventListener('blur', () => pause());
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 btnPause.addEventListener('click', () => mode === 'paused' ? setMode('play') : pause());
+skillButtons.forEach((b, i) => b.addEventListener('pointerdown', () => mode === 'play' && player.enchant(SKILLS[i])));
 
 function setTouch(on) {
 	isTouch = on;

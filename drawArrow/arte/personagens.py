@@ -300,7 +300,7 @@ def lancer(step, thrust=None):
 
 
 def knight(step, mode='andar'):
-    """Cavaleiro montado. mode: andar, preparar, investir ou tonto."""
+    """Cavaleiro montado. mode: andar, preparar, investir, tonto ou leque (a lança é desenhada à parte)."""
     W, H = 92, 52
     f = Layer(W, H)
     reach = 7 if mode == 'investir' else 4
@@ -322,17 +322,20 @@ def knight(step, mode='andar'):
             cloth.line(a[0], s * a[1], b[0], s * b[1], GOLD[3])
     face = Layer(W, H)
     face.dome(29, 0, 5.2, 3.4, STEEL, gain=.95)
-    face.dot([(32, -2), (32, 2)], (255, 84, 60, 255) if mode in ('preparar', 'investir') else STEEL[0])
+    face.dot([(32, -2), (32, 2)], (255, 84, 60, 255) if mode in ('preparar', 'investir', 'leque') else STEEL[0])
     face.limb(16, 0, 25, 0, 1.5, ramp('3b0d1c', '7d1a2b', 'b52a32', 'dc4a3c', 'f5805a'))
     lance = Layer(W, H)
-    x0, x1, y0, y1 = {'andar': (-16, 27, 12, 9), 'preparar': (-22, 21, 9.5, 8), 'investir': (-8, 37, 9, 6), 'tonto': (-12, 22, 9, 19)}[mode]
-    lance.limb(x0, y0, x1, y1, 1.9, BONE, gain=.8)
+    x0, x1, y0, y1 = {'andar': (-16, 27, 12, 9), 'preparar': (-22, 21, 9.5, 8), 'investir': (-8, 37, 9, 6), 'tonto': (-12, 22, 9, 19), 'leque': (4, 4, 6, 6)}[mode]
+    if mode != 'leque':
+        lance.limb(x0, y0, x1, y1, 1.9, BONE, gain=.8)
     d = math.atan2(y1 - y0, x1 - x0)
     c, sn = math.cos(d), math.sin(d)
     p = lambda u, v: (x1 + u * c - v * sn, y1 + u * sn + v * c)
-    lance.poly([p(-1, -2.6), p(8, 0), p(-1, 2.6)], STEEL, .8)
+    if mode != 'leque':
+        lance.poly([p(-1, -2.6), p(8, 0), p(-1, 2.6)], STEEL, .8)
     gx, gy = x0 + (x1 - x0) * .48, y0 + (y1 - y0) * .48
-    lance.dome(gx, gy, 2.6, 4.4, GOLD, rot=d)
+    if mode != 'leque':
+        lance.dome(gx, gy, 2.6, 4.4, GOLD, rot=d)
     rider = Layer(W, H)
     rider.dome(-3, 0, 6.4, 10.4, STEEL, gain=.95)
     rider.dome(-3, -9, 4.2, 3.9, STEEL).dome(-3, 9, 4.2, 3.9, STEEL)
@@ -344,10 +347,20 @@ def knight(step, mode='andar'):
     head.dome(hx, 0, 6.2, 5.8, STEEL, gain=1.1)
     head.limb(hx + 3.6, -3.2, hx + 3.6, 3.2, 1.1, NIGHT, outline=False, gain=.2)
     head.line(hx - 4, 0, hx + 5, 0, GOLD[3])
-    if mode in ('preparar', 'investir'):
+    if mode in ('preparar', 'investir', 'leque'):
         head.dot([(hx + 4, -2), (hx + 4, 2)], (255, 84, 60, 255))
     return [('patas', f), ('rabo', tail), ('cavalo', horse), ('manto', cloth), ('mascara', face), ('lanca', lance),
             ('cavaleiro', rider), ('elmo', head)]
+
+
+def lance_alone():
+    """A lança do cavaleiro sozinha, para o golpe em leque. A ponta fica na borda direita."""
+    l = Layer(80, 13)
+    l.limb(-37, 0, 30, 0, 2.1, BONE, gain=.85)
+    l.poly([(28, -3.6), (39.5, 0), (28, 3.6)], STEEL, lambda X, Y: np.where(Y < 0, .95, .55))
+    l.dome(-22, 0, 3, 5.6, GOLD)
+    l.limb(26, -2.4, 26, 2.4, 1, RED, outline=False)
+    return l
 
 
 def shield_ring(k):
@@ -449,8 +462,9 @@ if __name__ == '__main__':
     simple('arrowEnemy', [arrow(VIOLET, RUST)])
     sheet('lancer', [lancer(s) for s in WALK] + [lancer(0, -1), lancer(0, 1)],
           [('andar', 0, 3), ('estocada', 4, 5)], [130] * 6)
-    sheet('knight', [knight(s) for s in WALK] + [knight(0, 'preparar'), knight(1, 'investir'), knight(-1, 'investir'), knight(0, 'tonto')],
-          [('andar', 0, 3), ('preparar', 4, 4), ('investir', 5, 6), ('tonto', 7, 7)], [130] * 8)
+    sheet('knight', [knight(s) for s in WALK] + [knight(0, 'preparar'), knight(1, 'investir'), knight(-1, 'investir'), knight(0, 'tonto'), knight(0, 'leque')],
+          [('andar', 0, 3), ('preparar', 4, 4), ('investir', 5, 6), ('tonto', 7, 7), ('leque', 8, 8)], [130] * 9)
+    simple('lance', [lance_alone()])
     simple('shield', [shield_ring(k) for k in range(4)])
     simple('alert', [alert(False), alert(True)])
     simple('icons', icons())

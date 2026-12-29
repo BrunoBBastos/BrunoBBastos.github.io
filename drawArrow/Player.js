@@ -1,8 +1,9 @@
-// Aparecem sorteadas no chão. Pegou, a carga já fica pronta para o próximo tiro (ou golpe, no escudo).
+// Aparecem sorteadas no chão e ficam guardadas. As que têm tecla encantam o próximo tiro;
+// o escudo age sozinho no próximo golpe.
 // chance é o peso no sorteio
 const SKILLS = [
-	{ id: 'pierce', name: 'Perfurante', hint: 'atravessa todos', max: 9, chance: 3 },
-	{ id: 'multi', name: 'Tiro múltiplo', hint: '7 flechas', max: 9, chance: 3 },
+	{ id: 'pierce', name: 'Perfurante', hint: 'atravessa todos', max: 9, chance: 3, key: 'Q', glow: '184,140,255' },
+	{ id: 'multi', name: 'Tiro múltiplo', hint: '7 flechas', max: 9, chance: 3, key: 'E', glow: '255,196,92' },
 	{ id: 'shield', name: 'Escudo', hint: 'segura um golpe', max: 1, chance: 1 },
 ];
 
@@ -11,6 +12,7 @@ class Player {
 		this.x = this.px = x;		// px, py: posição no passo anterior (para suavizar o desenho)
 		this.y = this.py = y;
 		this.skills = { pierce: 0, multi: 0, shield: 0 };	// Cargas guardadas
+		this.armed = {};			// Encantos já ativados, esperando o próximo tiro
 		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
 		this.angle = 0;
 		this.steps = 0;				// Avança só quando anda (animação)
@@ -51,6 +53,14 @@ class Player {
 		const frame = aim ? 4 + Math.min(Math.floor(aim.power() * 3), 2) : Math.floor(this.steps / 7) % 4;
 		drawShadow(x, y, 11);
 		if (this.safe % 10 < 5) drawSprite(img.player, frame, x, y, this.angle);
+		for (const g of glows) { // Brilho curto de quando o encanto ativa
+			const t = g.age / GLOW_TIME;
+			ctx.strokeStyle = `rgba(${g.color},${0.75 * (1 - t)})`;
+			ctx.lineWidth = 3;
+			ctx.beginPath();
+			ctx.arc(x, y, 14 + 12 * t, 0, Math.PI * 2);
+			ctx.stroke();
+		}
 		if (this.skills.shield) drawSprite(img.shield, Math.floor(ticks / 6) % 4, x, y);
 
 		if (aim) {
@@ -67,8 +77,8 @@ class Player {
 		if (drunk) angle += Math.sin(ticks / 23) * 0.15;
 		const t = TUNE.player;
 		// As skills se somam: com as duas carregadas, o leque inteiro sai perfurante
-		const special = this.useSkill('pierce');
-		const amount = this.useSkill('multi') ? t.multiArrows : 1;
+		const special = Boolean(this.armed.pierce);
+		const amount = this.armed.multi ? t.multiArrows : 1;
 		for (let i = 0; i < amount; i++) {
 			const a = angle + (i - (amount - 1) / 2) * radians(t.multiAngle);
 			const speed = perTick(lerp(t.minShot, t.maxShot, power));
@@ -76,6 +86,14 @@ class Player {
 		}
 		// O leque conta como um disparo só, mas cada acerto vale: skill bem usada passa de 100% de precisão
 		arrowsFired++;
+		this.armed = {};
+	}
+
+	// Gasta uma carga para encantar o próximo tiro
+	enchant(skill) {
+		if (this.armed[skill.id] || !this.useSkill(skill.id)) return;
+		this.armed[skill.id] = true;
+		glows.push({ color: skill.glow, age: 0 });
 	}
 
 	useSkill(id) {
@@ -101,6 +119,7 @@ class Player {
 	}
 }
 
+const GLOW_TIME = 22;
 const GRAVITY = 0.007;
 const MIN_PULL = 4;					// Puxada menor que isso cancela o tiro
 const STUCK_TIME = 50;				// Quanto tempo a flecha fica fincada depois de cair

@@ -1,4 +1,4 @@
-"""Ruínas: gera ../patio.png (chão da área 2) e ../ruinas.png (blocos de 20x20) com os .aseprite."""
+"""Pedra: paredes, colunas, entulho, lajes, o altar do mago e o pátio (chão de interior, guardado para depois)."""
 import math, os
 import numpy as np
 from PIL import Image
@@ -195,19 +195,177 @@ def patio():
     return [('lajes', base), ('musgo', green), ('tufos', tufts)]
 
 
-if __name__ == '__main__':
-    # ruinas.png: linhas 0 a 3 = paredes (16 combinações de vizinhos), linha 4 = entulho (4), laje (4)
-    atlas = np.zeros((T * 5, T * 16, 4), np.uint8)
+def drum(seed):
+    """Pedaço de coluna tombada, de um bloco."""
+    r = np.random.default_rng(seed + 30)
+    a = np.zeros((T, T, 4), np.uint8)
+    lying(a, 2, 4, 15 + seed % 2, 12, r)
+    return a
+
+
+def lying(a, x0, y0, length, thick, r):
+    """Coluna deitada na horizontal: caneluras no comprimento e a boca redonda na ponta direita."""
+    H_, W_ = a.shape[:2]
+    X, Y = np.meshgrid(np.arange(W_), np.arange(H_))
+    rad = (thick - 1) / 2
+    cy = y0 + rad
+    ragged = np.array([r.integers(0, 3) for _ in range(H_)])
+    m = (Y >= y0) & (Y < y0 + thick) & (X >= x0 + ragged[Y]) & (X < x0 + length - 3)
+    v = (Y - cy) / rad
+    tone = np.clip(np.round(4.6 - 2.6 * (v + .35) ** 2 - 1.1 * v), 1, 6).astype(int)
+    tone[(Y - y0) % 3 == 2] -= 1
+    a[m] = np.array(WALL, np.uint8)[np.clip(tone, 0, 6)][m]
+    for x in range(x0 + 13, x0 + length - 8, 14):          # emendas entre os tambores
+        a[y0:y0 + thick, x] = WALL[1]
+        a[y0 + 1:y0 + thick - 1, x + 1] = WALL[5]
+    cap = ((X - (x0 + length - 4)) / 3.4) ** 2 + ((Y - cy) / rad) ** 2 <= 1.05
+    a[cap] = WALL[4]
+    a[cap & (((X - (x0 + length - 4)) / 1.8) ** 2 + ((Y - cy) / (rad * .5)) ** 2 <= 1)] = WALL[3]
+    solid = a[..., 3] > 0
+    p = np.pad(solid, 1)
+    inner = p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+    a[solid & ~inner] = WALL[0]
+    for _ in range(int(length * .9)):
+        i, j = int(y0 + abs(r.normal(0, 3))), int(r.integers(x0 + 2, x0 + length - 4))
+        if a[i, j, 3] and tuple(a[i, j]) != WALL[0]:
+            a[i, j] = MOSS[r.integers(1, 4)]
+
+
+def fallen(seed):
+    a = np.zeros((24, 44, 4), np.uint8)
+    lying(a, 1, 5, 42, 14, np.random.default_rng(seed + 60))
+    return a
+
+
+def altar(size=284):
+    """Tablado redondo de pedra, com anéis de lajes, um círculo gravado e mato nas frestas."""
+    r = np.random.default_rng(9)
+    c = (size - 1) / 2
+    X, Y = np.meshgrid(np.arange(size) - c, np.arange(size) - c)
+    d, ang = np.hypot(X, Y), np.arctan2(Y, X)
+    wob = gaussian_filter(r.standard_normal((size, size)), 5)
+    wob = wob / wob.std()
+    fine = r.standard_normal((size, size))
+    R = 136
+    FLOOR = [rgb(h) for h in ('343b3f', '555d5e', '6a7270', '777f7b', '858c86', '979d94')]
+    P = np.array(FLOOR, np.uint8)
+    a = np.zeros((size, size, 4), np.uint8)
+    out = d + 1.3 * wob < R
+    side = (np.hypot(X, Y - 6) + 1.3 * wob < R) & ~out          # degrau visto de frente
+    a[side] = FLOOR[1]
+    a[side & (np.round(ang * 40) % 4 == 0)] = FLOOR[0]
+    rings = [0, 25, 52, 80, 108, R + 9]
+    parts = [1, 9, 16, 22, 28]
+    tone = np.full((size, size), 3.)
+    joint = np.zeros((size, size), bool)
+    for k in range(5):
+        m = (d >= rings[k]) & (d < rings[k + 1])
+        turn_ = r.uniform(0, 6)
+        cell = np.floor(((ang + turn_) % (2 * math.pi)) / (2 * math.pi) * parts[k]).astype(int)
+        shade = r.uniform(-.75, .75, parts[k] + 1)
+        tone[m] += shade[cell][m]
+        frac = (((ang + turn_) % (2 * math.pi)) / (2 * math.pi) * parts[k]) % 1
+        width = 1.1 / np.maximum(d, 1) * parts[k] / (2 * math.pi)
+        if parts[k] > 1:
+            joint |= m & (frac < width)
+        if k:
+            joint |= np.abs(d - rings[k]) < .75
+    t = np.clip(np.round(tone + .28 * fine), 2, 5).astype(int)
+    a[out] = P[t][out]
+    a[out & joint] = FLOOR[1]
+    lit = np.roll(np.roll(joint, 1, 0), 1, 1) & ~joint & out
+    a[lit] = P[np.clip(t + 1, 2, 5)][lit]
+    a[out & (d + 1.3 * wob > R - 1.6)] = FLOOR[0]
+    a[out & (d + 1.3 * wob <= R - 1.6) & (d + 1.3 * wob > R - 3.4) & (Y < 40)] = FLOOR[5]
+    # círculo gravado, com as runas e uma estrela de oito pontas
+    GLOW = [rgb(h) for h in ('4c3f78', '7358b0', 'a184e0')]
+    for q, w_ in ((88, .8), (101, .8)):
+        a[out & (np.abs(d - q) < w_)] = GLOW[1]
+    for s in range(2):
+        for k in range(4):
+            b = k * math.pi / 2 + s * math.pi / 4
+            p1 = np.array([math.cos(b), math.sin(b)]) * 87
+            p2 = np.array([math.cos(b + math.pi / 2), math.sin(b + math.pi / 2)]) * 87
+            for u in np.linspace(0, 1, 260):
+                x, y = p1 + (p2 - p1) * u
+                a[int(round(y + c)), int(round(x + c))] = GLOW[s]
+    GLYPH = [['101', '111', '010', '010'], ['110', '011', '110', '100'], ['010', '111', '101', '010'], ['100', '111', '001', '011'],
+             ['111', '010', '010', '111'], ['011', '110', '011', '001']]
+    for k in range(20):
+        b = k * 2 * math.pi / 20 + .08
+        gx, gy = int(math.cos(b) * 94.5 + c), int(math.sin(b) * 94.5 + c)
+        for j, row in enumerate(GLYPH[k % 6]):
+            for i, ch in enumerate(row):
+                if ch == '1':
+                    a[gy - 2 + j, gx - 1 + i] = GLOW[2]
+    m = (d < 14) & (d > 12.4)
+    a[m] = GLOW[1]
+    a[d < 3.2] = GLOW[2]
+    # pedaços faltando e mato nas frestas
+    for _ in range(9):
+        b = r.uniform(0, 6.28)
+        x, y, q = math.cos(b) * R, math.sin(b) * R, r.uniform(4, 11)
+        gone = np.hypot(X - x, Y - y) + 1.2 * wob < q
+        rim = (np.hypot(X - x, Y - y) + 1.2 * wob < q + 1.6) & ~gone & out
+        a[rim] = FLOOR[0]
+        a[gone] = 0
+    grow = (joint | (d > R - 7)) & out & (wob > .85) & (a[..., 3] > 0)
+    a[grow] = np.array(MOSS, np.uint8)[np.clip(np.round(1.6 + .8 * fine), 0, 3).astype(int)][grow]
+    return a
+
+
+def sidewalk(size=236):
+    """Calçada redonda em volta da fonte: pedra clara e rente ao chão, só visual."""
+    r = np.random.default_rng(21)
+    c = (size - 1) / 2
+    X, Y = np.meshgrid(np.arange(size) - c, np.arange(size) - c)
+    d, ang = np.hypot(X, Y), np.arctan2(Y, X) + math.pi
+    wob = gaussian_filter(r.standard_normal((size, size)), 4)
+    wob = wob / wob.std()
+    fine = r.standard_normal((size, size))
+    P = np.array([rgb(h) for h in ('6f7a66', '8f9380', 'a3a48f', 'b1b19b', 'bfbea8')], np.uint8)
+    a = np.zeros((size, size, 4), np.uint8)
+    rings, parts = [54, 72, 90, 109], [22, 28, 34]
+    tone, joint = np.full((size, size), 2.6), np.zeros((size, size), bool)
+    for k in range(3):
+        m = (d >= rings[k]) & (d < rings[k + 1] + (4 if k == 2 else 0))
+        f = (ang + k * .13) % (2 * math.pi) / (2 * math.pi) * parts[k]
+        tone[m] += r.uniform(-.8, .8, parts[k] + 1)[np.floor(f).astype(int)][m]
+        joint |= m & (f % 1 < 1.1 / np.maximum(d, 1) * parts[k] / (2 * math.pi))
+        if k:
+            joint |= np.abs(d - rings[k]) < .7
+    m = (d >= rings[0]) & (d + 1.2 * wob < rings[3])
+    a[m] = P[np.clip(np.round(tone + .22 * fine), 1, 4).astype(int)][m]
+    a[m & joint] = P[0]
+    a[m & (d + 1.2 * wob > rings[3] - 1.4)] = P[0]
+    grow = m & (joint | (d > rings[3] - 5)) & (wob > .7)
+    a[grow] = np.array(MOSS, np.uint8)[np.clip(np.round(1.8 + .7 * fine), 0, 3).astype(int)][grow]
+    return a
+
+
+def strip(name, frames, layer=None):
+    Image.fromarray(np.concatenate(frames, 1), 'RGBA').save(os.path.join(OUT, name + '.png'), optimize=True)
+    save(os.path.join(HERE, name + '.aseprite'), [(layer or name, frames)], [100] * len(frames))
+
+
+def tiles(name, draw):
+    """16 combinações de vizinhos (colunas) x 4 variações (linhas)."""
+    atlas = np.zeros((T * 4, T * 16, 4), np.uint8)
     for v in range(4):
         for mask in range(16):
-            atlas[v * T:(v + 1) * T, mask * T:(mask + 1) * T] = wall(mask, v)
-        atlas[4 * T:, v * T:(v + 1) * T] = rubble(v)
-        atlas[4 * T:, (v + 4) * T:(v + 5) * T] = slab(v)
-    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, 'ruinas.png'), optimize=True)
-    save(os.path.join(HERE, 'ruinas.aseprite'), [('blocos', [atlas])], [100])
-    cols = [round_stone(32, 11.5, 6, s, 6) for s in (0, 1, 2, 3)]
-    Image.fromarray(np.concatenate(cols, 1), 'RGBA').save(os.path.join(OUT, 'coluna.png'), optimize=True)
-    save(os.path.join(HERE, 'coluna.aseprite'), [('coluna', cols)], [100] * 4)
+            atlas[v * T:(v + 1) * T, mask * T:(mask + 1) * T] = draw(mask, v)
+    Image.fromarray(atlas, 'RGBA').save(os.path.join(OUT, name + '.png'), optimize=True)
+    save(os.path.join(HERE, name + '.aseprite'), [('blocos', [atlas])], [100])
+
+
+if __name__ == '__main__':
+    tiles('ruinas', wall)
+    strip('entulho', [rubble(0), drum(0), rubble(2), drum(1)])
+    strip('laje', [slab(v) for v in range(4)])
+    strip('coluna', [round_stone(32, 11.5, 6, s, 6) for s in (0, 1, 2, 3)])
+    strip('tombada', [fallen(0)])
+    strip('altar', [altar()])
+    strip('calcada', [sidewalk()])
     layers = patio()
     out = Image.fromarray(layers[0][1], 'RGBA')
     for _, l in layers[1:]:
