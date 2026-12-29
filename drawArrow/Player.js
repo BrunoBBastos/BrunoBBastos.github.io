@@ -39,8 +39,7 @@ class Player {
 		this.moving = size > 0;
 		if (size > 0) {
 			this.heading = Math.atan2(move.y, move.x);
-			// O direcional do celular pode andar mais devagar; o teclado é sempre velocidade máxima
-			const v = perTick(TUNE.player.speed) * Math.min(size, 1) / size;
+			const v = perTick(TUNE.player.speed) / size;	// Na diagonal não anda mais rápido
 			this.x += move.x * v;
 			this.y += move.y * v;
 			this.steps++;

@@ -7,90 +7,31 @@ html, body {
   height: 100%;
   background: #000;
   overflow: hidden;
-  overscroll-behavior: none;
 }
 body {
   display: flex;
   justify-content: center;
   align-items: center;
-  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 canvas {
   display: block;
 }
 
-/* Controles de toque: so aparecem em celular/tablet */
-[hidden] {
-  display: none !important;
+/* Aparelho sem mouse: em vez do jogo, só este aviso */
+#desktop {
+  display: none;
 }
-#touch {
-  position: fixed;
-  inset: auto 0 10px;
-  display: flex;
-  gap: 8px;
-  padding: 0 10px;
-  pointer-events: none;
-}
-#touch button {
-  pointer-events: auto;
-  width: 52px;
-  height: 52px;
-  background: rgba(0, 0, 0, .6);
-  border: 2px solid #828282;
-}
-#btnPause {
-  margin-right: auto;
-}
-#touch .skill {
-  background: rgba(0, 0, 0, .6) url(icons.png) 2px center / auto 44px no-repeat;
-  image-rendering: pixelated;
-}
-#touch .skill + .skill {
-  background-position-x: -42px;
-}
-#touch .skill + .skill + .skill {
-  background-position-x: -86px;
-}
-#touch .skill:disabled {
-  opacity: .4;
-}
-#touch .skill.armed {
-  border-color: #ffd300;
-}
-#btnPause::before { /* Duas barras; vira triangulo quando pausado */
-  content: '';
-  display: block;
-  width: 6px;
-  height: 18px;
-  margin: auto;
-  border: solid #ffd300;
-  border-width: 0 5px;
-}
-#btnPause.resume::before {
-  width: 0;
-  height: 0;
-  border: solid transparent;
-  border-width: 10px 0 10px 16px;
-  border-left-color: #ffd300;
-}
-#stick {
-  position: fixed;
-  width: 96px;
-  height: 96px;
-  margin: -48px 0 0 -48px;
-  border: 2px solid rgba(255, 255, 255, .4);
-  border-radius: 50%;
-  pointer-events: none;
-}
-#stick i {
-  position: absolute;
-  left: 28px;
-  top: 28px;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, .5);
+@media (hover: none) and (pointer: coarse) {
+  canvas {
+    display: none;
+  }
+  #desktop {
+    display: block;
+    margin: 32px;
+    color: #ffd75e;
+    font: 22px/1.5 system-ui, sans-serif;	/* A manaspc não tem acentos */
+    text-align: center;
+  }
 }

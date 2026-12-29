@@ -49,13 +49,9 @@ function* glide(x, y, n) {
 
 // O gesto inteiro: aperta, puxa em pull passos, segura hold passos e solta
 function* shot(x0, y0, x1, y1, pull, hold) {
-	if (isTouch) { // No toque, a metade direita da tela é que puxa a flecha
-		x0 += 230;
-		x1 += 230;
-	}
 	yield* glide(x0, y0, 30);
 	yield* wait(12);
-	ghost.aim = new Aim('ghost', ghost.mouse);
+	ghost.aim = new Aim(ghost.mouse);
 	ghost.from = ghost.mouse;
 	yield* glide(x1, y1, pull);
 	yield* wait(hold);
@@ -106,7 +102,7 @@ const LESSONS = [
 			dummy(236, -10);
 			yield* shot(-110, 48, -225, 48, 75, 20);
 			yield* wait(85);
-			// Rápido e curto: só um toque, para quem está perto
+			// Rápido e curto: só um clique, para quem está perto
 			ghost.caption = 'Rápido: perto';
 			dummy(-40, -10);
 			yield* wait(20);
@@ -252,27 +248,16 @@ const letter = text => (x, y) => {
 
 function showGhost() {
 	const y = view.h / 2 + 62, w = 28, gap = 34, { keys, taps, slots, aim, mouse, from } = ghost;
-	let x = view.w / 2 - Math.min(260, view.w / 2 - 14);
+	const x = view.w / 2 - Math.min(260, view.w / 2 - 14);
 	write(ghost.caption, 14, view.w < 560 ? 66 : 27, 20, { color: YELLOW, align: 'left' });
-	if (ghost.keyboard && isTouch) { // Direcional do toque
-		const d = ghost.direction(), n = Math.hypot(d.x, d.y) || 1;
-		for (const [cx, cy, r, color] of [[x + 40, y + 28, 30, 'rgba(255,255,255,.3)'], [x + 40 + d.x / n * 16, y + 28 + d.y / n * 16, 13, '#fbf1d6']]) disc(cx, cy, r, r, color);
-	}
-	else if (ghost.keyboard) {
+	if (ghost.keyboard) {
 		keycap(x + gap, y, w, keys.has('KeyW'), letter('W'));
 		'ASD'.split('').forEach((k, i) => keycap(x + gap * i, y + 35, w, keys.has('Key' + k), letter(k)));
 	}
 	slots.forEach((id, i) => {
-		const s = skill(id), wide = s.key.length > 1 && !isTouch ? 88 : w, kx = view.w / 2 + 100 - wide / 2 + i * 60;
-		if (isTouch) keycap(kx, y + 35, wide, taps[id], (cx, cy) => {
-			ctx.fillStyle = '#33406e';	// Fundo escuro, para a asa clara aparecer
-			ctx.fillRect(cx - 12, cy - 11, 24, 22);
-			drawSprite(img.icons, SKILLS.indexOf(s), cx, cy);
-		});
-		else {
-			drawSprite(img.icons, SKILLS.indexOf(s), kx + wide / 2, y + 16);
-			keycap(kx, y + 35, wide, taps[id], letter(s.key));
-		}
+		const s = skill(id), wide = s.key.length > 1 ? 88 : w, kx = view.w / 2 + 100 - wide / 2 + i * 60;
+		drawSprite(img.icons, SKILLS.indexOf(s), kx + wide / 2, y + 16);
+		keycap(kx, y + 35, wide, taps[id], letter(s.key));
 	});
 	if (!mouse) return;
 	if (from) { // Elástico do ponto em que apertou até o ponteiro
@@ -280,12 +265,6 @@ function showGhost() {
 		for (let i = 0; i < n; i++) disc(lerp(from.x, mouse.x, i / n), lerp(from.y, mouse.y, i / n), 2, 2, '#fbf1d6');
 		disc(from.x, from.y, 7, 7, '#fbf1d6');
 		disc(from.x, from.y, 4, 4, '#e84a3c');
-	}
-	if (isTouch) { // Dedo
-		const r = aim ? 13 : 17;
-		disc(mouse.x, mouse.y, r + 2, r + 2, '#2b2142');
-		disc(mouse.x, mouse.y, r, r, aim ? '#ffd65a' : '#fbf1d6');
-		return;
 	}
 	if (aim) disc(mouse.x, mouse.y, 12, 12, 'rgba(255,214,90,.55)');
 	const p = [[0, 0], [0, 20], [5, 15], [9, 23], [13, 21], [9, 13], [16, 13]].map(([a, b]) => [mouse.x + a, mouse.y + b]);

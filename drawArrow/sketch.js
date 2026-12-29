@@ -170,8 +170,7 @@ function setMode(m) {
 	modeSince = performance.now();
 	if (m !== 'play') input.release();
 	pending = 0;
-	setTouch(isTouch);
-	btnPause.className = m === 'paused' ? 'resume' : '';
+	dirty = true;
 }
 
 // Cenário vazio, com o player parado de frente
@@ -382,11 +381,6 @@ function renderGame(k) {
 
 // Skills guardadas: o desenho e uma bolinha por carga; borda amarela = próximo tiro encantado. Durante a partida não aparece texto nenhum
 function showSkills() {
-	if (isTouch) skillButtons.forEach((b, i) => {
-		const { id } = SKILLS[i], armed = Boolean(player.armed[id]);
-		b.disabled = !player.skills[id] && !armed;
-		b.classList.toggle('armed', armed);
-	});
 	SKILLS.forEach((s, i) => {
 		const n = player.skills[s.id], armed = player.armed[s.id], x = view.w - 6 - (SKILLS.length - i) * 56, y = 10;
 		ctx.fillStyle = 'rgba(12,18,24,.62)';
@@ -434,7 +428,7 @@ const screens = {
 			drawSprite(img.icons, i, 0, 0);
 			ctx.restore();
 			const w = s.key?.length > 1 ? 64 : 28;
-			if (s.key && !isTouch) keycap(x - w / 2, 458, w, false, letter(s.key));
+			if (s.key) keycap(x - w / 2, 458, w, false, letter(s.key));
 		});
 	},
 	tutorial() {
