@@ -44,6 +44,7 @@ function detectCollisions() {
 			if (e.life <= 0) {
 				enemiesK++;
 				e.die();
+				lastKill = { enemy: e, arrow: a, at: ticks };
 			}
 			if (a.isSpecial) a.hits.add(e);
 			else {
@@ -68,7 +69,7 @@ function detectCollisions() {
 	removeIf(enemyArrows, a => {
 		if (!circleCircle(a, player)) return false;
 		player.hurt();
-		return true;
+		return mode === 'play';	// A flecha que matou fica na cena congelada
 	});
 	if (enemies.some(e => e.touches(player))) player.hurt();
 }

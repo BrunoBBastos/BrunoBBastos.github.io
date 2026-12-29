@@ -16,6 +16,7 @@ class Player {
 		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
 		this.angle = 0;
 		this.steps = 0;				// Avança só quando anda (animação)
+		this.pose = { frame: 0, power: null };	// Último desenho; vale enquanto o jogo está parado
 	}
 
 	get dmt() {
@@ -43,16 +44,10 @@ class Player {
 
 	show(k) {
 		const x = lerp(this.px, this.x, k), y = lerp(this.py, this.y, k);
-		const aim = input.aim;
-		if (aim) {
-			// Estilingue: a flecha sai para o lado oposto ao que o mouse foi puxado
-			if (aim.pull() > MIN_PULL) this.angle = aim.angle();
-		}
-		else if (input.mouse) this.angle = Math.atan2(input.mouse.y + camera.y - y, input.mouse.x + camera.x - x);
-		// Quadros 0 a 3: andando. 4 a 6: puxando a corda, conforme a força
-		const frame = aim ? 4 + Math.min(Math.floor(aim.power() * 3), 2) : Math.floor(this.steps / 7) % 4;
+		if (mode === 'play') this.updatePose(x, y);
+		const { frame, power } = this.pose;
 		drawShadow(x, y, 11);
-		if (this.safe % 10 < 5) drawSprite(img.player, frame, x, y, this.angle);
+		if (this.safe % 10 < 5 || mode !== 'play') drawSprite(img.player, frame, x, y, this.angle);
 		for (const g of glows) { // Brilho curto de quando o encanto ativa
 			const t = g.age / GLOW_TIME;
 			ctx.strokeStyle = `rgba(${g.color},${0.75 * (1 - t)})`;
@@ -63,14 +58,26 @@ class Player {
 		}
 		if (this.skills.shield) drawSprite(img.shield, Math.floor(ticks / 6) % 4, x, y);
 
-		if (aim) {
+		if (power !== null) {
 			// Força do tiro: enche em 1 segundo
-			const p = aim.power();
 			ctx.fillStyle = 'rgba(0,0,0,.55)';
 			ctx.fillRect(x - 17, y + 26, 34, 6);
-			ctx.fillStyle = p < 1 ? '#ffd300' : '#ff5a1f';
-			ctx.fillRect(x - 16, y + 27, 32 * p, 4);
+			ctx.fillStyle = power < 1 ? '#ffd300' : '#ff5a1f';
+			ctx.fillRect(x - 16, y + 27, 32 * power, 4);
 		}
+	}
+
+	// Para onde olha e que quadro mostra. Só muda com o jogo rodando: pausado ou no fim, o mouse não gira ninguém
+	updatePose(x, y) {
+		const aim = input.aim;
+		if (aim) {
+			// Estilingue: a flecha sai para o lado oposto ao que o mouse foi puxado
+			if (aim.pull() > MIN_PULL) this.angle = aim.angle();
+		}
+		else if (input.mouse) this.angle = Math.atan2(input.mouse.y + camera.y - y, input.mouse.x + camera.x - x);
+		this.pose.power = aim ? aim.power() : null;
+		// Quadros 0 a 3: andando. 4 a 6: puxando a corda, conforme a força
+		this.pose.frame = aim ? 4 + Math.min(Math.floor(aim.power() * 3), 2) : Math.floor(this.steps / 7) % 4;
 	}
 
 	shoot(angle, power) {

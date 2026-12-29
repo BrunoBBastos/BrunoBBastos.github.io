@@ -20,6 +20,7 @@ const MIN_VIEW_W = 520, MIN_VIEW_H = 480;
 let player, enemies = [], arrows = [], enemyArrows = [], drops = [], spawnPoints = [], map;
 let landed = [], rings = [], glows = [];	// Só visual: flechas fincadas, onda do escudo e brilho do encanto
 let shake = 0;
+let lastKill = null;			// Último inimigo abatido e a flecha que pegou nele
 let level = 0, playing = 0;		// Próximo level a jogar e level da partida atual
 let wave = 0, waveTimer = 0, dropTimer = 0;
 let currentScore = 0, enemiesK = 0, hits = 0, skillsPicked = 0, arrowsFired = 0;
@@ -183,6 +184,11 @@ function finishLevel(victory) {
 		saveScores();
 	}
 	if (victory) level = (level + 1) % LEVELS.length;	// Zerou? Volta para a primeira
+	// Se acabou neste acerto, o inimigo e a flecha voltam para a cena, como estavam no impacto
+	if (victory && lastKill?.at === ticks) {
+		enemies.push(lastKill.enemy);
+		if (!arrows.includes(lastKill.arrow)) arrows.push(lastKill.arrow);
+	}
 	setMode('frozen');	// Segura a cena um pouco, para dar para ver como acabou
 }
 
@@ -363,7 +369,7 @@ function renderGame(k) {
 	// Arredonda para o pixel da tela, senão a pixel art treme quando a câmera anda
 	const snap = v => Math.round(v * scale) / scale;
 	ctx.translate(-snap(lerp(camera.px, camera.x, k)), -snap(lerp(camera.py, camera.y, k)));
-	if (shake > 0 && mode === 'play') ctx.translate(Math.sin(ticks * 2.1) * shake / 4, Math.cos(ticks * 2.7) * shake / 4);
+	if (shake > 0) ctx.translate(Math.sin(ticks * 2.1) * shake / 4, Math.cos(ticks * 2.7) * shake / 4);
 	ctx.drawImage(map.image, 0, 0);
 	map.showFountain();
 	for (const e of enemies) e.showWarning();

@@ -55,13 +55,12 @@ const TUNE = {
 		attackTime: 1.6,
 		stun: 2,			// Tonto depois de bater na parede
 		rest: 2,			// Tempo até a próxima investida
-		// Golpe em leque, para quem chega perto
+		// Golpe em leque, para quem chega perto: acerta tudo de uma vez, num instante só
 		sweepRange: 75,		// A que distância troca a investida pelo leque
 		sweepAim: 0.5,		// Carregamento
 		sweepRest: 1,		// Tempo entre um leque e outro
 		sweepReach: 90,
 		sweepArc: 140,		// Abertura em graus
-		sweepTime: 0.15,
 	},
 };
 

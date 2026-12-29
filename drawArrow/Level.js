@@ -305,6 +305,7 @@ function startLevel(n) {
 	landed = [];
 	rings = [];
 	glows = [];
+	lastKill = null;
 	drops = [];
 	spawnPoints = [];
 	map = new GameMap(LEVELS[n], THEMES[areaOf(n).theme]);

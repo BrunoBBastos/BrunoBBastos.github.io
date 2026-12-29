@@ -107,7 +107,7 @@ class Enemy {
 		const [image, frame] = this.sprite();
 		this.showShadow(x, y);
 		drawSprite(image, frame, x, y, this.angle);
-		if (this.life < this.maxLife) {
+		if (this.maxLife > 1 && this.life < this.maxLife) {
 			ctx.fillStyle = '#000';
 			ctx.fillRect(x - 17, y - 34, 34, 6);
 			ctx.fillStyle = '#e02020';
@@ -280,6 +280,8 @@ class Mage extends Archer {
 //////////////////////////////////////////////////////////////////
 // Chefe do jardim: de longe investe em linha reta, de perto varre em leque com a lança.
 // Se bater numa parede na investida fica tonto e leva dano dobrado
+const SWEEP_SHOW = 0.13;	// Por quanto tempo o desenho do leque fica na tela depois do golpe
+
 class Knight extends Enemy {
 	constructor(x, y) {
 		super(x, y, 'knight');
@@ -306,10 +308,9 @@ class Knight extends Enemy {
 				break;
 			case 'sweepAim':	// Acompanha o player na primeira metade e trava na segunda
 				if (this.timer > seconds(t.sweepAim / 2)) this.angle = turn(this.angle, this.angleToPlayer(), radians(perTick(t.turnSpeed)));
-				if (this.timer === 0) this.setState('sweep', t.sweepTime);
+				if (this.timer === 0) this.sweep();
 				break;
-			case 'sweep':
-				if (this.inSweep(player)) player.hurt();
+			case 'sweep':		// O golpe já aconteceu; é só o desenho dele sumindo
 				if (this.timer > 0) break;
 				this.sweepWait = seconds(t.sweepRest);
 				this.setState('walk', 0);
@@ -329,20 +330,22 @@ class Knight extends Enemy {
 		}
 	}
 
+	// O leque inteiro acerta no mesmo instante
+	sweep() {
+		const hit = this.inSweep(player), half = radians(this.tune.sweepArc) / 2;
+		this.setState('sweep', SWEEP_SHOW);
+		// A lança aparece em cima de quem foi atingido, ou no fim do leque se não pegou ninguém
+		this.blade = hit ? clamp(turn(0, this.angleToPlayer() - this.angle, Math.PI), -half, half) : -half;
+		if (hit) player.hurt();
+	}
+
 	// Dentro do leque, contando o corpo do player, e sem parede no meio
 	inSweep(p) {
 		const { sweepReach, sweepArc } = this.tune, r = p.dmt / 2;
 		const dx = p.x - this.x, dy = p.y - this.y, d = Math.hypot(dx, dy);
 		if (d > sweepReach + r) return false;
-		const off = Math.abs(turn(0, Math.atan2(dy, dx) - this.angle, Math.PI));
-		return off < radians(sweepArc) / 2 + Math.asin(Math.min(r / Math.max(d, r), 1)) && map.clear(this, p, map.tall, 2);
-	}
-
-	// Onde a lança está no golpe: de um lado ao outro do leque
-	sweepAngle() {
-		const { sweepArc, sweepTime } = this.tune;
-		const done = this.state === 'sweep' ? 1 - this.timer / Math.max(seconds(sweepTime), 1) : 0;
-		return radians(sweepArc) * (0.5 - done);
+		const side = Math.abs(turn(0, Math.atan2(dy, dx) - this.angle, Math.PI));
+		return side < radians(sweepArc) / 2 + Math.asin(Math.min(r / Math.max(d, r), 1)) && map.clear(this, p, map.tall, 2);
 	}
 
 	get halfWidth() {
@@ -460,12 +463,13 @@ class Knight extends Enemy {
 	}
 
 	showSweep() {
-		const { sweepReach, sweepArc } = this.tune, a = this.angle + this.sweepAngle();
-		if (this.state === 'sweep') { // Rastro da lança
-			ctx.fillStyle = 'rgba(235,245,250,.4)';
+		const { sweepReach, sweepArc } = this.tune, half = radians(sweepArc) / 2;
+		const a = this.angle + (this.state === 'sweep' ? this.blade : half);
+		if (this.state === 'sweep') {
+			ctx.fillStyle = `rgba(235,245,250,${0.55 * this.timer / seconds(SWEEP_SHOW)})`;
 			ctx.beginPath();
-			ctx.arc(this.x, this.y, sweepReach, a, this.angle + radians(sweepArc) / 2);
-			ctx.arc(this.x, this.y, sweepReach * 0.45, this.angle + radians(sweepArc) / 2, a, true);
+			ctx.arc(this.x, this.y, sweepReach, this.angle - half, this.angle + half);
+			ctx.arc(this.x, this.y, sweepReach * 0.45, this.angle + half, this.angle - half, true);
 			ctx.fill();
 		}
 		drawSprite(img.lance, 0, this.x, this.y, a, sweepReach - 40);
