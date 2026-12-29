@@ -244,7 +244,8 @@ def icons():
     a = ['...........', '.....vv....', '....v..v...', '....v..v...', 'r...v..v.c.', 'rooovoovowc', 'r...v..v.c.', '....v..v...', '....v..v...', '.....vv....', '...........']
     b = ['........ww.', '.......oww.', '.....oo....', '...oo......', '.ro......w.', '.rooooooowc', '.ro......w.', '...oo......', '.....oo....', '.......oww.', '........ww.']
     c = ['...........', '.nnnnnnnnn.', '.nllllbbbn.', '.nlllybbbn.', '.nlyyyyybn.', '.nlllybbbn.', '.nlllybbbn.', '..nllybbn..', '...nlbbn...', '....nnn....', '...........']
-    ic = [art(q, p) for q in (a, b, c)]
+    d = ['.......www.', '.....wwwww.', '...wwwwwww.', '..wwlwwww..', '.wwlwwwww..', '.wlwwlww...', 'wwlwlwww...', 'wllwwll....', '.wllww.....', '..bll......', '...bb......']
+    ic = [art(q, p) for q in (a, b, d, c)]      # mesma ordem de SKILLS, em Player.js
     save('icons', np.concatenate(ic, 1))
     X, Y = grid(17, 17); r = np.abs(X - 8.5) + np.abs(Y - 8.5); q = np.maximum(np.abs(X - 8.5), np.abs(Y - 8.5)); m = np.maximum(q, r * .72); out = []
     for i in ic:

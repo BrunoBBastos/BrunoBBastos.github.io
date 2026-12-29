@@ -295,9 +295,8 @@ const SIDES = {
 const areaOf = n => AREAS[Math.floor(n / LEVELS_PER_AREA)];
 const levelName = n => `${areaOf(n).name} ${n % LEVELS_PER_AREA + 1}`;
 
-function startLevel(n) {
-	level = playing = n;
-	wave = -1;
+// Zera a partida e monta o mapa. start é o bloco em que o player começa
+function resetGame(def, theme) {
 	currentScore = enemiesK = hits = skillsPicked = arrowsFired = shake = 0;
 	enemies = [];
 	arrows = [];
@@ -309,11 +308,17 @@ function startLevel(n) {
 	lastKill = null;
 	drops = [];
 	spawnPoints = [];
-	map = new GameMap(LEVELS[n], THEMES[areaOf(n).theme]);
-	const [c, r] = LEVELS[n].start || [COLS / 2, ROWS / 2];
+	map = def instanceof GameMap ? def : new GameMap(def, THEMES[theme]);
+	const [c, r] = def.start || [COLS / 2, ROWS / 2];
 	player = new Player(c * TILE, r * TILE);
 	map.updatePaths(player);
 	moveCamera(1);
+}
+
+function startLevel(n) {
+	level = playing = n;
+	wave = -1;
+	resetGame(LEVELS[n], areaOf(n).theme);
 	dropTimer = seconds(DROP_EVERY);
 	nextWave();
 }

@@ -48,6 +48,9 @@ const input = {
 	},
 };
 
+// Quem está jogando: a pessoa ou, no tutorial, o fantasma que demonstra (Tutorial.js)
+const hands = () => mode === 'tutorial' ? ghost : input;
+
 const canvas = document.getElementById('game');
 const stickEl = document.getElementById('stick');
 const touchEl = document.getElementById('touch');
@@ -133,7 +136,7 @@ addEventListener('blur', () => pause());
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 btnPause.addEventListener('click', () => mode === 'paused' ? setMode('play') : pause());
-skillButtons.forEach((b, i) => b.addEventListener('pointerdown', () => mode === 'play' && player.enchant(SKILLS[i])));
+skillButtons.forEach((b, i) => b.addEventListener('pointerdown', () => mode === 'play' && player.use(SKILLS[i])));
 
 function setTouch(on) {
 	isTouch = on;

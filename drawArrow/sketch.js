@@ -35,6 +35,7 @@ let dirty = true;				// Fora da partida, só redesenha quando algo muda
 let scale = 1;
 let score = loadScores();
 
+const live = () => mode === 'play' || mode === 'tutorial';	// O jogo está andando
 const lerp = (a, b, k) => a + (b - a) * k;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const random = (min, max) => min + Math.random() * (max - min);
@@ -72,7 +73,8 @@ function resize() {
 	const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight;
 	// Zoom em que o mundo cobre a janela inteira: numa direção ele cabe todo, na outra a câmera rola.
 	// Em janela muito estreita ou muito larga, garante um mínimo visível para dar tempo de reagir
-	const zoom = Math.min(Math.max(w / W, h / H), w / MIN_VIEW_W, h / MIN_VIEW_H);
+	let zoom = Math.min(Math.max(w / W, h / H), w / MIN_VIEW_W, h / MIN_VIEW_H);
+	if (mode === 'tutorial') zoom = Math.min(zoom * 1.8, w / 480, h / 300);	// Mais perto, para ver o gesto
 	view.w = w / zoom;
 	view.h = h / zoom;
 	canvas.style.width = w + 'px';
@@ -90,8 +92,9 @@ function moveCamera(speed) {
 	const follow = (p, size, world) => size >= world ? (world - size) / 2 : clamp(p - size / 2, 0, world - size);
 	camera.px = camera.x;
 	camera.py = camera.y;
-	camera.x += (follow(player.x, view.w, W) - camera.x) * speed;
-	camera.y += (follow(player.y, view.h, H) - camera.y) * speed;
+	const { x, y } = mode === 'tutorial' ? { x: W / 2, y: H / 2 } : player;
+	camera.x += (follow(x, view.w, W) - camera.x) * speed;
+	camera.y += (follow(y, view.h, H) - camera.y) * speed;
 	if (speed === 1) {
 		camera.px = camera.x;
 		camera.py = camera.y;
@@ -109,23 +112,24 @@ function frame(now) {
 	last = now;
 	while (pending >= TICK) {
 		pending -= TICK;
-		if (mode === 'play') tick();
+		if (live()) tick();
 	}
 	if (mode === 'frozen' && now - modeSince > FREEZE_TIME) setMode('end');
 	if (SCENIC.includes(mode)) { // Nos menus o cenário fica vivo ao fundo
 		if (++ticks % 2) dirty = true;
 	}
-	if (mode === 'play' || dirty) {
+	if (live() || dirty) {
 		dirty = false;
-		render(mode === 'play' ? pending / TICK : 1);
+		render(live() ? pending / TICK : 1);
 	}
 }
 
 function tick() {
 	ticks++;
-	if (input.aim) input.aim.ticks++;
+	const { aim } = hands();
+	if (aim) aim.ticks++;
 	detectCollisions();
-	if (mode !== 'play') return;
+	if (!live()) return;
 
 	for (const a of arrows) a.update();
 	for (const a of enemyArrows) a.update();
@@ -144,14 +148,15 @@ function tick() {
 		e.bonus = 0;
 	}
 	for (const e of enemies) if (e.type === 'mage') e.aura();
-	map.updatePaths(player);
+	if (!player.jump) map.updatePaths(player);	// No ar ele pode estar em cima de um muro
 	for (const e of enemies) {
 		e.behavior();
-		if (mode !== 'play') return;	// A estocada de um lanceiro pode acabar a partida aqui
+		if (!live()) return;	// A estocada de um lanceiro pode acabar a partida aqui
 	}
 	player.update();
 	moveCamera(0.12);
-	updateLevel();
+	if (mode === 'tutorial') updateTutorial();
+	else updateLevel();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -159,7 +164,9 @@ function tick() {
 
 function setMode(m) {
 	if (SCENIC.includes(m) && !SCENIC.includes(mode)) showcase();
+	const zooms = m !== mode && (m === 'tutorial' || mode === 'tutorial');
 	mode = m;
+	if (zooms) resize();
 	modeSince = performance.now();
 	if (m !== 'play') input.release();
 	pending = 0;
@@ -254,12 +261,18 @@ const areaX = i => UI_W * (Math.floor(i / LEVELS_PER_AREA) * 2 + 1) / (AREAS.len
 const buttons = {
 	menu: [
 		new Button(UI_W / 2, 100, 48, 'Clique para Jogar!', () => play(level)),
-		new Button(UI_W / 2, 205, 48, 'Selecionar Level', () => setMode('levels')),
+		new Button(UI_W / 2, 215, 48, 'Selecionar Level', () => setMode('levels')),
+		new Button(UI_W / 2, 310, 48, 'Como jogar', () => startTutorial(0)),
 		new Button(UI_W / 2, 560, 24, () => 'Modo bêbado: ' + (drunk ? 'ligado' : 'desligado'), toggleDrunk),
 	],
 	levels: [
 		...LEVELS.map((_, i) => new Button(areaX(i), 265 + i % LEVELS_PER_AREA * 85, 40, 'Level ' + (i % LEVELS_PER_AREA + 1), () => play(i))),
 		new Button(UI_W / 2, 550, 28, 'Voltar', toMenu),
+	],
+	tutorial: [
+		new Button(200, 565, 40, () => lesson ? '<' : '', () => startTutorial(lesson - 1)),
+		new Button(600, 565, 40, () => lesson < LESSONS.length - 1 ? '>' : 'OK', () => startTutorial(lesson + 1)),
+		new Button(70, 565, 24, 'Menu', toMenu),
 	],
 	paused: [
 		new Button(UI_W / 2, 330, 32, 'Continuar', () => setMode('play')),
@@ -283,8 +296,12 @@ const keyActions = {
 	menu: { Enter: () => play(level), KeyB: toggleDrunk },
 	levels: { Escape: toMenu },
 	play: {
-		KeyQ: () => player.enchant(SKILLS[0]), KeyE: () => player.enchant(SKILLS[1]),
+		KeyQ: () => player.enchant(SKILLS[0]), KeyE: () => player.enchant(SKILLS[1]), Space: () => player.leap(),
 		Escape: pause, KeyP: pause, KeyB: toggleDrunk,
+	},
+	tutorial: {
+		ArrowRight: () => startTutorial(lesson + 1), Enter: () => startTutorial(lesson + 1),
+		ArrowLeft: () => startTutorial(lesson - 1), Escape: toMenu,
 	},
 	paused: { Escape: () => setMode('play'), KeyP: () => setMode('play'), Enter: () => setMode('play') },
 	end: { Escape: toMenu, Enter: () => locked() || play(level) },
@@ -359,7 +376,8 @@ function renderGame(k) {
 	}
 
 	for (const p of spawnPoints) p.showAlert();
-	showSkills();
+	if (mode !== 'tutorial' || ghost.hud) showSkills();
+	if (mode === 'tutorial') showGhost();
 }
 
 // Skills guardadas: o desenho e uma bolinha por carga; borda amarela = próximo tiro encantado. Durante a partida não aparece texto nenhum
@@ -370,7 +388,7 @@ function showSkills() {
 		b.classList.toggle('armed', armed);
 	});
 	SKILLS.forEach((s, i) => {
-		const n = player.skills[s.id], armed = player.armed[s.id], x = view.w - 176 + i * 56, y = 10;
+		const n = player.skills[s.id], armed = player.armed[s.id], x = view.w - 6 - (SKILLS.length - i) * 56, y = 10;
 		ctx.fillStyle = 'rgba(12,18,24,.62)';
 		ctx.fillRect(x, y, 52, 34);
 		ctx.strokeStyle = armed ? YELLOW : n ? '#9ad4ff' : 'rgba(255,255,255,.2)';
@@ -408,18 +426,21 @@ const screens = {
 	menu() {
 		shade(0.6);
 		write(levelName(level), UI_W / 2, 146, 20, { color: YELLOW });
-		write(isTouch
-			? 'Mover: arraste no lado esquerdo\nAtirar: puxe e solte no lado direito\nSegurar 1 segundo = tiro mais forte\nPegue skills no chão e toque nos botões para usar'
-			: 'Mover: W, A, S, D\nAtirar: clique, arraste e solte\nSegurar 1 segundo = tiro mais forte\nPegue skills no chão: Q e E encantam o próximo tiro\nPausar: Esc', UI_W / 2, 325, 22);
-		const y = 480;
-		SKILLS.forEach((s, i) => {
-			const x = UI_W / 2 + (i - 1) * 215;
+		SKILLS.forEach((s, i) => { // Só o desenho e a tecla; o resto está em Como jogar
+			const x = UI_W / 2 + (i - (SKILLS.length - 1) / 2) * 120;
 			ctx.save();
-			ctx.translate(x, y - 34);
+			ctx.translate(x, 420);
 			ctx.scale(2, 2);
 			drawSprite(img.icons, i, 0, 0);
 			ctx.restore();
-			write(`${s.name}${s.key && !isTouch ? ` (${s.key})` : ''}\n${s.hint}`, x, y + 16, 18, { color: '#c9d3dc' });
+			const w = s.key?.length > 1 ? 64 : 28;
+			if (s.key && !isTouch) keycap(x - w / 2, 458, w, false, letter(s.key));
+		});
+	},
+	tutorial() {
+		LESSONS.forEach((_, i) => {
+			ctx.fillStyle = i === lesson ? YELLOW : 'rgba(10,14,34,.6)';
+			ctx.fillRect(UI_W / 2 + (i - LESSONS.length / 2) * 26 + 6, 558, 14, 14);
 		});
 	},
 	levels() {

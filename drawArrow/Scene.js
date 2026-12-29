@@ -328,7 +328,7 @@ function renderWorld(k) {
 		if (a.stuck > 16 || a.stuck % 4 < 2) a.show(1);		// Pisca antes de sumir
 	}]);
 	for (const e of enemies) list.push([middle(e, k)[1], () => e.show(k)]);
-	list.push([middle(player, k)[1], () => player.show(k)]);
+	list.push([middle(player, k)[1] + player.height(k), () => player.show(k)]);	// No ar, passa na frente do que está pulando
 	for (const a of [...arrows, ...enemyArrows]) list.push([middle(a, k)[1] + 10, () => a.show(k)]);
 	for (const b of bits) list.push([b.y + 2, () => showBit(b)]);
 	list.sort((a, b) => a[0] - b[0]);

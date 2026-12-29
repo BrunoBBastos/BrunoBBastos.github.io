@@ -15,6 +15,9 @@ const TUNE = {
 		pierceHitbox: 15,
 		multiArrows: 7,
 		multiAngle: 8,		// Graus entre as flechas do leque
+		jumpDistance: 160,	// Salto: distância, duração e quanto tempo ainda fica intocável depois de pousar
+		jumpTime: 0.4,
+		jumpSafe: 0.12,
 	},
 	soldier: { speed: 60, hitbox: 20, life: 1, space: 30, wallSpace: 0 },
 	archer: {

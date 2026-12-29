@@ -51,6 +51,9 @@ canvas {
 #touch .skill + .skill {
   background-position-x: -42px;
 }
+#touch .skill + .skill + .skill {
+  background-position-x: -86px;
+}
 #touch .skill:disabled {
   opacity: .4;
 }

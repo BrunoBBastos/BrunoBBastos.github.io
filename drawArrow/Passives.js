@@ -64,9 +64,9 @@ function detectCollisions() {
 
 	// Player x flechas inimigas e inimigos
 	removeIf(enemyArrows, a => {
-		if (!circleCircle(a, player)) return false;
+		if (player.airborne || !circleCircle(a, player)) return false;
 		player.hurt();
-		return mode === 'play';	// A flecha que matou fica na cena congelada
+		return live();	// A flecha que matou fica na cena congelada
 	});
 	if (enemies.some(e => e.touches(player))) player.hurt();
 }

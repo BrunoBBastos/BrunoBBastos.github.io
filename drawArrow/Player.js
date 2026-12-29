@@ -1,19 +1,22 @@
 // Aparecem sorteadas no chão e ficam guardadas. As que têm tecla encantam o próximo tiro;
-// o escudo age sozinho no próximo golpe.
+// o salto (espaço) sai na hora, na direção em que está andando; o escudo age sozinho no próximo golpe.
 // chance é o peso no sorteio
 const SKILLS = [
-	{ id: 'pierce', name: 'Perfurante', hint: 'atravessa todos', max: 9, chance: 3, key: 'Q', glow: '184,140,255' },
-	{ id: 'multi', name: 'Tiro múltiplo', hint: '7 flechas', max: 9, chance: 3, key: 'E', glow: '255,196,92' },
-	{ id: 'shield', name: 'Escudo', hint: 'segura um golpe', max: 1, chance: 1 },
+	{ id: 'pierce', name: 'Perfurante', max: 9, chance: 3, key: 'Q', glow: '184,140,255' },
+	{ id: 'multi', name: 'Tiro múltiplo', max: 9, chance: 3, key: 'E', glow: '255,196,92' },
+	{ id: 'jump', name: 'Salto', max: 3, chance: 1.25, key: 'Espaço', glow: '230,250,255' },
+	{ id: 'shield', name: 'Escudo', max: 1, chance: 1 },
 ];
 
 class Player {
 	constructor(x, y) {
 		this.x = this.px = x;		// px, py: posição no passo anterior (para suavizar o desenho)
 		this.y = this.py = y;
-		this.skills = { pierce: 0, multi: 0, shield: 0 };	// Cargas guardadas
+		this.skills = { pierce: 0, multi: 0, jump: 0, shield: 0 };	// Cargas guardadas
 		this.armed = {};			// Encantos já ativados, esperando o próximo tiro
 		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
+		this.jump = null;			// Salto em andamento: de onde, para onde e há quantos passos
+		this.untouchable = 0;		// Passos sem levar golpe depois de pousar
 		this.angle = 0;
 		this.steps = 0;				// Avança só quando anda (animação)
 		this.moving = false;
@@ -29,7 +32,9 @@ class Player {
 		this.px = this.x;
 		this.py = this.y;
 		if (this.safe > 0) this.safe--;
-		const move = input.direction();
+		if (this.untouchable > 0) this.untouchable--;
+		if (this.jump) return this.fly();
+		const move = hands().direction();
 		const size = Math.hypot(move.x, move.y);
 		this.moving = size > 0;
 		if (size > 0) {
@@ -48,13 +53,15 @@ class Player {
 
 	show(k) {
 		const [x, y] = middle(this, k);
-		if (mode === 'play') this.updatePose(x, y);
+		if (live()) this.updatePose(x, y);
 		const { frame, legs, legsAngle, power } = this.pose;
-		drawShadow(x, y, 12);
+		const up = this.height(k);
+		drawShadow(x, y, 12 - up / 6);
+		if (this.jump) this.showTrail(k);
 		const bob = legs % 3 === 2 ? PX : 0;		// O corpo sobe um pixel no meio de cada passada
-		if (this.safe % 10 < 5 || mode !== 'play') {
-			drawUnit('player_pernas', legs, x, y, legsAngle);
-			drawUnit('player', frame, x, y, this.angle, bob);
+		if (this.safe % 10 < 5 || !live()) {
+			drawUnit('player_pernas', legs, x, y, legsAngle, up);
+			drawUnit('player', frame, x, y, this.angle, bob + up);
 		}
 		for (const g of glows) { // Brilho curto de quando o encanto ativa
 			const t = g.age / GLOW_TIME;
@@ -64,7 +71,7 @@ class Player {
 		// Flecha encantada na corda
 		const magic = this.armed.pierce ? SKILLS[0] : this.armed.multi ? SKILLS[1] : null;
 		if (magic) light(x + Math.cos(this.angle) * 14, y + Math.sin(this.angle) * 14 - ARROW_HEIGHT - 3, 13, magic.glow, 1.5);
-		if (this.skills.shield) this.showShield(x, y);
+		if (this.skills.shield) this.showShield(x, y - up);
 		// Força do tiro: enche em 1 segundo
 		if (power !== null) {
 			drawBar(x, y + 13, 30, power, power < 1 ? '#ffd65a' : '#ff5a34');
@@ -82,18 +89,22 @@ class Player {
 
 	// Para onde olha e que quadro mostra. Só muda com o jogo rodando: pausado ou no fim, o mouse não gira ninguém
 	updatePose(x, y) {
-		const aim = input.aim;
+		const { aim, mouse } = hands();
 		if (aim) {
 			// Estilingue: a flecha sai para o lado oposto ao que o mouse foi puxado
 			if (aim.pull() > MIN_PULL) this.angle = aim.angle();
 		}
-		else if (input.mouse) this.angle = Math.atan2(input.mouse.y + camera.y - y, input.mouse.x + camera.x - x);
+		else if (mouse) this.angle = Math.atan2(mouse.y + camera.y - y, mouse.x + camera.x - x);
 		// As pernas seguem o movimento e o tronco segue a mira. Se anda de costas, as pernas invertem o passo
 		let legs = 0, legsAngle = this.angle;
 		if (this.moving) {
 			const back = Math.cos(this.heading - this.angle) < -0.3, step = Math.floor(this.steps / 5) % 6;
 			legs = 1 + (back ? 5 - step : step);
 			legsAngle = this.heading + (back ? Math.PI : 0);
+		}
+		if (this.jump) {	// No ar: pernas abertas, para onde está indo
+			legs = 2;
+			legsAngle = this.heading;
 		}
 		// Quadro 0: arco baixo. 1 a 4: puxando a corda, conforme a força
 		this.pose = { legs, legsAngle, frame: aim ? 1 + Math.min(Math.floor(aim.power() * 3.4), 3) : 0, power: aim ? aim.power() : null };
@@ -115,6 +126,12 @@ class Player {
 		this.armed = {};
 	}
 
+	// Apertou a tecla ou o botão da skill
+	use(skill) {
+		if (skill.id === 'jump') this.leap();
+		else this.enchant(skill);
+	}
+
 	// Gasta uma carga para encantar o próximo tiro
 	enchant(skill) {
 		if (this.armed[skill.id] || !this.useSkill(skill.id)) return;
@@ -132,9 +149,63 @@ class Player {
 		this.skills[skill.id] = Math.min(this.skills[skill.id] + 1, skill.max);
 	}
 
+	// Salta por cima de tudo na direção em que está andando (parado: na última em que andou)
+	leap() {
+		if (this.jump || !this.useSkill('jump')) return;
+		const t = TUNE.player, move = hands().direction();
+		if (Math.hypot(move.x, move.y) > 0) this.heading = Math.atan2(move.y, move.x);
+		const c = Math.cos(this.heading), s = Math.sin(this.heading), r = this.dmt / 2;
+		const at = d => ({ x: clamp(this.x + c * d, r, W - r), y: clamp(this.y + s * d, r, H - r) });
+		// Não pousa em cima de nada: passa um pouco adiante e, se não der, cai antes do obstáculo
+		const free = d => !map.touchesWall(at(d).x, at(d).y, WALL_RADIUS - 1);
+		let d = t.jumpDistance;
+		while (d < t.jumpDistance + 80 && !free(d)) d += 4;
+		if (!free(d)) for (d = t.jumpDistance; d > 0 && !free(d);) d -= 4;
+		const end = at(d);
+		this.jump = { x0: this.x, y0: this.y, x1: end.x, y1: end.y, age: 0, time: Math.max(seconds(t.jumpTime), 1) };
+		burst(this.x, this.y, 14, 8, ['#ffffff', '#d9f4f2', '#a9cfe0'], 0.8, { g: 0.05 });
+		dust(this.x, this.y, 3);
+	}
+
+	fly() {
+		const j = this.jump, k = ++j.age / j.time;
+		this.x = lerp(j.x0, j.x1, k);
+		this.y = lerp(j.y0, j.y1, k);
+		if (k < 1) return;
+		this.jump = null;
+		this.untouchable = seconds(TUNE.player.jumpSafe);
+		map.push(this);
+		dust(this.x, this.y, 5);
+		glows.push({ color: SKILLS.find(s => s.id === 'jump').glow, age: 6 });
+	}
+
+	// Altura do pulo, em arco
+	height(k = 1) {
+		if (!this.jump) return 0;
+		const t = Math.max(this.jump.age - 1 + k, 0) / this.jump.time;
+		return 4 * JUMP_HEIGHT * t * (1 - t);
+	}
+
+	// Vultos claros por onde acabou de passar
+	showTrail(k) {
+		const j = this.jump;
+		for (const back of [6, 3]) {
+			const t = (j.age - 1 + k - back) / j.time;
+			if (t < 0) continue;
+			ctx.globalAlpha = back > 3 ? 0.3 : 0.5;
+			drawFlash('player', this.pose.frame, lerp(j.x0, j.x1, t), lerp(j.y0, j.y1, t) - 4 * JUMP_HEIGHT * t * (1 - t), this.angle, '#d9f4f2');
+			ctx.globalAlpha = 1;
+		}
+	}
+
+	// No ar e no instante em que pousa, nada acerta
+	get airborne() {
+		return Boolean(this.jump) || this.untouchable > 0;
+	}
+
 	// Levou um golpe. Só morre se não tiver escudo
 	hurt() {
-		if (this.safe > 0) return;
+		if (this.safe > 0 || this.airborne) return;
 		if (!this.useSkill('shield')) return finishLevel(false);
 		this.safe = seconds(1);
 		rings.push({ x: this.x, y: this.y, age: 0 });
@@ -145,6 +216,7 @@ class Player {
 	}
 }
 
+const JUMP_HEIGHT = 40;
 const GLOW_TIME = 22;
 const GRAVITY = 0.007;
 const MIN_PULL = 4;					// Puxada menor que isso cancela o tiro
@@ -166,6 +238,7 @@ class Arrow {
 		this.isFlying = true;
 		this.onWall = false;
 		this.isEnemy = false;
+		this.leaving = map.stopsArrow(x, y);	// Tiro dado no ar, em cima de um muro: só bate depois que sai dele
 		this.stuck = 0;
 	}
 
@@ -176,7 +249,9 @@ class Arrow {
 		for (let i = 0; i < 2 && this.isFlying; i++) {
 			this.x += this.vx / 2;
 			this.y += this.vy / 2;
-			if (map.stopsArrow(this.x, this.y)) {
+			const inWall = map.stopsArrow(this.x, this.y);
+			if (!inWall) this.leaving = false;
+			else if (!this.leaving) {
 				this.onWall = true;		// Fica fincada na altura em que bateu
 				burst(this.x - this.vx, this.y - this.vy, this.height, 4, map.theme.chips, 0.6);
 				this.land();

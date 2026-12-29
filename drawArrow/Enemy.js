@@ -558,7 +558,7 @@ class SpawnPoint {
 		const left = this.timer / 60, time = this.hasBoss ? ALERT_TIME * 2 : ALERT_TIME;
 		if (this.done || left > time) return;
 		const x = clamp(this.x - camera.x, 26, view.w - 26);
-		const y = clamp(this.y - camera.y, x > view.w - 230 ? 80 : 26, view.h - 26);	// Sem cobrir as skills
+		const y = clamp(this.y - camera.y, x > view.w - 286 ? 80 : 26, view.h - 26);	// Sem cobrir as skills
 		const t = 1 - left / time;
 		const on = Math.floor(left * (left < 0.6 ? 12 : 6)) % 2 === 0;
 		disc(x, y, 21, 21, on ? '#e0281e' : 'rgba(110,20,20,.45)');
