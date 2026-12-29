@@ -1,300 +1,106 @@
-class Coin {
-	constructor(x, y) {
-		this.pos = createVector(x, y);
-		this.dmt = 10;
+class SkillDrop {
+	constructor(x, y, skill) {
+		this.x = x;
+		this.y = y;
+		this.dmt = 22;
+		this.skill = skill;
 	}
 
 	show() {
-		fill(255, 168, 18);
-		ellipse(this.pos.x, this.pos.y, sin(millis() / 1000) * this.dmt, this.dmt);
+		const y = this.y + Math.sin(ticks / 14 + this.x) * 2;
+		// Brilho pulsando, para não sumir no cenário
+		ctx.fillStyle = `rgba(255,236,130,${0.28 + 0.14 * Math.sin(ticks / 12)})`;
+		ctx.beginPath();
+		ctx.arc(this.x, y, 19, 0, Math.PI * 2);
+		ctx.fill();
+		drawShadow(this.x, this.y + 6, 10);
+		drawSprite(img.drop, SKILLS.indexOf(this.skill), this.x, y);
 	}
 }
+
+// Sorteia uma skill e um lugar onde o player consegue chegar
+function dropSkill() {
+	// Escudo não acumula: não sorteia outro se já tem um guardado ou no chão
+	const noShield = player.skills.shield || drops.some(d => d.skill.id === 'shield');
+	const options = SKILLS.filter(s => s.id !== 'shield' || !noShield);
+	let pick = random(0, options.reduce((sum, s) => sum + s.chance, 0));
+	const skill = options.find(s => (pick -= s.chance) < 0) || options[0];
+	let x, y;
+	do {
+		x = random(20, W - 20);
+		y = random(70, H - 20);		// Abaixo do placar
+	} while (map.touchesWall(x, y, 14) || !map.reachable(x, y));
+	drops.push(new SkillDrop(x, y, skill));
+}
+
 ////////////////////////////////////////////////////////////////
-class Barrier {
-	constructor(o, e) {
-		this.origin = o;
-		this.ending = e;
-	}
-
-	show() {
-		push()
-		strokeWeight(4);
-		stroke(50, 180, 70);
-		line(this.origin.x, this.origin.y, this.ending.x, this.ending.y);
-		pop();
-	}
-}
-
-function wall(s, bar) {
-
-	let S = s.pos.copy(),
-		P = bar.origin.copy(),
-		Q = bar.ending.copy();
-
-	let PS = S.sub(P);
-	let PQ = Q.sub(P);
-	let dot = PS.dot(PQ);
-	let PQsq = PQ.magSq();
-	let param = -1;
-	if (PQsq != 0) param = dot / PQsq;
-
-	let xx, yy;
-
-	if (param < 0) {
-		xx = bar.origin.x;
-		yy = bar.origin.y;
-	} else if (param > 1) {
-		xx = bar.ending.x;
-		yy = bar.ending.y;
-	} else {
-		xx = bar.origin.x + param * PQ.x;
-		yy = bar.origin.y + param * PQ.y;
-	}
-
-	let dx = s.pos.x - xx;
-	let dy = s.pos.y - yy;
-	let distance = sqrt(dx * dx + dy * dy);
-	if (distance < s.dmt / 2) {
-		xy = createVector(xx, yy);
-		S = s.pos.copy();
-		S = S.sub(xy);
-		distance = s.dmt / 2 - distance;
-		S.setMag(distance);
-		s.pos.add(S);
-	}
-}
-
-/////////////////////////////////////////////////////////////////
-
-function gibMoney() {
-	coins.push(new Coin(random(width), random(height)));
-}
-
-function updateScreen() {
-	// background(180, 255, 220);
-	clear();
-	image(grassImg, 0, 0, width, height);
-	push();
-	textSize(22);
-	fill(255, 168, 18);
-	textStyle(BOLD);
-	textAlign(CENTER, CENTER);
-	textFont(font);
-	text(player.money, width / 2, height / 16);
-	pop();
-}
-
-function keyPressed() {
-	switch (mode) {
-		case 0:
-			break;
-		// Menu
-		case 1:
-			break;
-		// SetupGame
-		case 2:
-			break;
-		// GameOn
-		case 3:
-			// if(keyCode === ESCAPE){
-			// 	mode++;
-			// }
-			break;
-		// Pause
-		case 4:
-			// if(keyCode === ESCAPE){
-			// 	mode--;
-			// }
-			break;
-		// End Game
-		case 5:
-			if (keyCode === ESCAPE) {
-				mode = 1;
-				endGame();
-				loop();
-			}
-			break;
-	}
-}
-
-function keyTyped() {
-	switch (mode) {
-
-		case 3:
-			if (key === ' ') {
-				player.buySpecialArrows();
-			}
-			break;
-	}
-}
-
-function updateElements() {
-
-	for (let b of barriers) {
-		b.show();
-	}
-	for (let i = 0; i < arrows.length; i++) {
-		if (arrows[i].wasShot) {
-			arrows[i].update();
-			if (!arrows[i].isFlying) arrows.splice(i, 1);
-		}
-	}
-	for (let j = 0; j < enemyArrows.length; j++) {
-		if (enemyArrows[j].wasShot) {
-			enemyArrows[j].update();
-			if (!enemyArrows[j].isFlying) enemyArrows.splice(j, 1);
-		}
-	}
-	// Ordena inimigos a adotarem seu comportamento
-	for (let e of enemies) {
-		e.behavior();
-	}
-	// Mostra moedas
-	for (let c of coins) {
-		c.show();
-	}
-	// Atualiza o player
-	player.update();
-}
-
-
-function mousePressed() {
-	switch (mode) {
-		case 0:
-			return;
-			break;
-
-		case 1:
-
-			break;
-
-		case 3:
-			// Prepara flecha
-			arrows.push(new Arrow(mouseX, mouseY, player));
-			break;
-	}
-}
-
-function mouseReleased() {
-	switch (mode) {
-		case 0:
-			return;
-			break;
-
-		case 1:
-			if (levelSelButton.detectsMouse()) mode = 6;
-			if (playButton.detectsMouse()) mode++;
-			break;
-
-		case 3:
-			// Atira flecha
-			let arrowOrigin = createVector(mouseX, mouseY);
-			arrows[arrows.length - 1].shoot(arrowOrigin);
-			if (player.hasSpecialArrows) {
-				arrows[arrows.length - 1].isSpecial = true;
-				arrows[arrows.length - 1].dmt = 15;
-				arrows[arrows.length - 1].col.set(85, 0, 200);
-				player.hasSpecialArrows--;
-			}
-			arrowsFired++;
-			break;
-
-		case 6:
-			if (lvl1Button.detectsMouse()) {
-				mode = 1;
-				level = 0;
-			}
-			if (lvl2Button.detectsMouse()) {
-				mode = 1;
-				level = 1;
-			}
-			if (lvl3Button.detectsMouse()) {
-				mode = 1;
-				level = 2;
-			}
-			if (lvl4Button.detectsMouse()) {
-				mode = 1;
-				level = 3;
-			}
-			if (lvl5Button.detectsMouse()) {
-				mode = 1;
-				level = 4;
-			}
-			break;
-	}
-}
-
-
 function detectCollisions() {
-	//Testa se a flecha acerta o alvo
-	for (let a = 0; a < arrows.length; a++) {
-		let itHits = false;
-		for (let e = 0; e < enemies.length; e++) {
-			if (circleSqCollision(arrows[a], enemies[e])) {
-				enemies[e].life--;
-				if (enemies[e].life <= 0) {
-					enemies[e].die();
-					enemies.splice(e, 1);
-				}
-				if (!arrows[a].isSpecial) {
-					arrows.splice(a, 1);
-				}
-				itHits = true;
+	// Flechas do player x inimigos
+	for (const a of arrows) {
+		for (const e of enemies) {
+			if (e.life <= 0 || (a.hits && a.hits.has(e)) || !e.touches(a)) continue;
+			hits++;
+			e.takeHit(a.isSpecial ? 3 : 1);
+			if (e.life <= 0) {
 				enemiesK++;
+				e.die();
+			}
+			if (a.isSpecial) a.hits.add(e);
+			else {
+				a.isFlying = false;
 				break;
 			}
-			if (itHits) {
-				break;
-			}
 		}
 	}
-	// Testa se o player é atingido por setas inimigas
-	for (let a = 0; a < enemyArrows.length; a++) {
-		if (circleCircleCollision(enemyArrows[a], player)) {
-			levelResult = false;
-			mode = 5;
-			break;
-		}
-	}
-	//testa se o inimigo alcança o player
-	for (let e = 0; e < enemies.length; e++) {
-		if (circleSqCollision(player, enemies[e])) {
-			levelResult = false;
-			mode = 5;
-			break;
-		}
-	}
-	// Testa se o player recolhe as moedas
-	for (let c = 0; c < coins.length; c++) {
-		if (circleCircleCollision(player, coins[c])) {
-			coins.splice(c, 1);
-			currentScore += 3;
-			player.scorePoints(3);
-			coinsPicked++;
-			continue;
-		}
-	}
+	removeIf(arrows, a => !a.isFlying);
+	removeIf(enemies, e => e.life <= 0);
+
+	// Skills no chão
+	removeIf(drops, d => {
+		if (!circleCircle(player, d)) return false;
+		player.gain(d.skill);
+		currentScore += 3;
+		skillsPicked++;
+		return true;
+	});
+
+	// Player x flechas inimigas e inimigos
+	removeIf(enemyArrows, a => {
+		if (!circleCircle(a, player)) return false;
+		player.hurt();
+		return true;
+	});
+	if (enemies.some(e => e.touches(player))) player.hurt();
 }
 
-function circleSqCollision(c, r) {
-	// Recebe um objeto círculo e outro retangular
-	// Pontos de teste
-	let testX = c.pos.x,
-		testY = c.pos.y;
-	// Testa se o círculo está à direita ou à esquerda do retângulo
-	if (c.pos.x < r.pos.x - r.dmt / 2) testX = r.pos.x - r.dmt / 2;
-	else if (c.pos.x > r.pos.x + r.dmt / 2) testX = r.pos.x + r.dmt / 2;
-	// Testa se o círculo está acima ou abaixo do retângulo
-	if (c.pos.y < r.pos.y - r.dmt / 2) testY = r.pos.y - r.dmt / 2;
-	else if (c.pos.y > r.pos.y + r.dmt / 2) testY = r.pos.y + r.dmt / 2;
-	// Calcula catetos para encontrar a hipotenusa (distância)
-	let distX = c.pos.x - testX;
-	let distY = c.pos.y - testY;
-	let distance = sqrt((distX * distX) + (distY * distY));
-	// Retorna V ou F se intersectar
-	return (distance <= c.dmt / 2);
+function circleSquare(c, s) {
+	const r = s.dmt / 2;
+	const dx = c.x - clamp(c.x, s.x - r, s.x + r);
+	const dy = c.y - clamp(c.y, s.y - r, s.y + r);
+	return dx * dx + dy * dy <= c.dmt * c.dmt / 4;
 }
 
-function circleCircleCollision(c, o) {
-	return (dist(c.pos.x, c.pos.y, o.pos.x, o.pos.y) < c.dmt / 2 + o.dmt / 2);
+function circleCircle(a, b) {
+	const dx = a.x - b.x, dy = a.y - b.y, r = (a.dmt + b.dmt) / 2;
+	return dx * dx + dy * dy < r * r;
+}
+
+// Distância de p até o segmento que sai de o na direção angle, de from até to
+function distanceToSegment(p, o, angle, from, to) {
+	const c = Math.cos(angle), s = Math.sin(angle);
+	const t = clamp((p.x - o.x) * c + (p.y - o.y) * s, from, to);
+	return Math.hypot(p.x - o.x - c * t, p.y - o.y - s * t);
+}
+
+// Gira a até b pelo lado mais curto, no máximo step por vez
+function turn(a, b, step) {
+	const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+	return a + clamp(d, -step, step);
+}
+
+// Remove sem pular elemento (o splice dentro do for pulava o próximo)
+function removeIf(list, test) {
+	let n = 0;
+	for (const item of list) if (!test(item)) list[n++] = item;
+	list.length = n;
 }

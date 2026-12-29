@@ -1,283 +1,443 @@
 class Enemy {
-	constructor(x, y, v, d = 20) {
-		this.pos = createVector(x, y);
+	constructor(x, y, v = 1, d = 20) {
+		this.x = this.px = x;
+		this.y = this.py = y;
 		this.vel = v;
-		this.acc = createVector(0, 0);
-		this.direction = createVector(0, 0);
 		this.dmt = d;
-		this.life = 1;
+		this.life = this.maxLife = 1;
 		this.score = 1;
-		this.bonus = 0;
+		this.bonus = 0;			// Velocidade extra dada pela aura do mago
+		this.angle = 0;
+		this.phase = Math.floor(random(0, 60));	// Para não marcharem todos no mesmo passo
 		this.type = 'soldier';
 	}
 
 	behavior() {
-		this.update();
+		this.walk();
 	}
 
-	update() {
-		let barrierList = [...barriers];
-		let seekForce = createVector(0, 0);
-		this.pathfinding(this.pos, player.pos, barrierList);
-		seekForce.set(this.direction);
-		seekForce.setMag(this.vel + this.bonus);
-		let separation = this.separate();
-		this.acc.add(seekForce);
-		this.acc.add(separation);
-		this.march();
-		this.show();
+	walk() {
+		const goal = map.wayTo(this, player);
+		const dx = goal.x - this.x, dy = goal.y - this.y;
+		const d = Math.hypot(dx, dy) || 1;
+		const v = this.vel + this.bonus;
+		const sep = this.separate();
+		if (d > 1) this.angle = turn(this.angle, Math.atan2(dy, dx), 0.18);
+		this.x += dx / d * v + sep.x;
+		this.y += dy / d * v + sep.y;
+		map.push(this);
 	}
 
-	march() {
-		this.pos.add(this.acc);
-		this.acc.set(0, 0);
-	}
-
-	seek() {
-		let steering = player.pos.copy();
-		steering = steering.sub(this.pos);
-		return steering;
-	}
-
+	// Empurra para longe dos vizinhos, para não virar um bolo só
 	separate() {
-		let desiredDistance = this.dmt * 1.5;
-		let steering = createVector(0, 0);
-		let total = 0;
-		for (let other of enemies) {
-			let distance = dist(this.pos.x, this.pos.y, other.pos.x, other.pos.y);
-			if (this != other && distance < desiredDistance && distance > 0) {
-				let difference = this.pos.copy();
-				difference = difference.sub(other.pos);
-				difference.div(distance);
-				steering.add(difference);
-				total++;
+		const min = this.dmt * 1.5;
+		let x = 0, y = 0;
+		for (const other of enemies) {
+			const dx = this.x - other.x, dy = this.y - other.y;
+			const d2 = dx * dx + dy * dy;
+			if (d2 > 0 && d2 < min * min) {
+				const d = Math.sqrt(d2);
+				x += dx / d;
+				y += dy / d;
 			}
 		}
-		return steering;
+		return { x, y };
 	}
 
-	show() {
-		fill(200);
-		push();
-		translate(this.pos.x, this.pos.y);
-		rotate(this.direction.heading());
-		imageMode(CENTER);
-		if (frameCount % 30 < 15) soldierImg[0] = soldierImg[1];
-		else soldierImg[0] = soldierImg[2];
-		image(soldierImg[0], 0, 0);
-		pop();
+	distanceToPlayer() {
+		return Math.hypot(player.x - this.x, player.y - this.y);
 	}
 
-	pathfinding(from, to, list) {
-		let wtf = list;
-		let startingP = createVector();
-		let objective = createVector();
-		startingP.set(from);
-		objective.set(to);
-		if (wtf.length > 0) {
-			for (let b = 0; b < wtf.length; b++) {
-				if (intersects(startingP, wtf[b])) {
-					let closest = createVector();
-					if (dist(wtf[b].origin.x, wtf[b].origin.y, objective.x, objective.y) < dist(wtf[b].ending.x, wtf[b].ending.y, objective.x, objective.y)) {
-						closest.set(wtf[b].origin.x, wtf[b].origin.y)
-					}
-					else closest.set(wtf[b].ending.x, wtf[b].ending.y);
-					objective = closest.copy();
-					wtf.splice(b, 1);
-					this.pathfinding(startingP, objective, wtf);
+	angleToPlayer() {
+		return Math.atan2(player.y - this.y, player.x - this.x);
+	}
 
-				}
-			}
-			this.direction.set(objective.sub(startingP));
+	// Encostou em c (flecha ou player)?
+	touches(c) {
+		return circleSquare(c, this);
+	}
+
+	takeHit(damage) {
+		this.life -= damage;
+	}
+
+	knockBack(nx, ny) {
+		for (let i = 0; i < 6; i++) { // Aos poucos, para não atravessar parede
+			this.x += nx * 9;
+			this.y += ny * 9;
+			map.push(this);
 		}
-		else {
-			objective = objective.sub(startingP);
-			this.direction.set(objective);
+	}
+
+	// [tira de quadros, número do quadro]
+	sprite() {
+		return [img.soldier, this.walkFrame()];
+	}
+
+	walkFrame() {
+		return Math.floor((ticks + this.phase) / 9) % 4;
+	}
+
+	// Aviso desenhado no chão, embaixo de todo mundo
+	showWarning() { }
+
+	show(k) {
+		const x = lerp(this.px, this.x, k), y = lerp(this.py, this.y, k);
+		const [image, frame] = this.sprite();
+		this.showShadow(x, y);
+		drawSprite(image, frame, x, y, this.angle);
+		if (this.life < this.maxLife) {
+			ctx.fillStyle = '#000';
+			ctx.fillRect(x - 17, y - 34, 34, 6);
+			ctx.fillStyle = '#e02020';
+			ctx.fillRect(x - 16, y - 33, 32 * this.life / this.maxLife, 4);
 		}
+	}
+
+	showShadow(x, y) {
+		drawShadow(x, y, this.dmt * 0.55);
 	}
 
 	die() {
 		currentScore += this.score;
-		player.money += this.score;
 	}
 }
 
 //////////////////////////////////////////////////////////////////
 class Archer extends Enemy {
-	constructor(x, y, v, d = 20) {
-		super(x, y, v, d = 20);
+	constructor(x, y, v = 1, d = 20) {
+		super(x, y, v, d);
 		this.sightRadius = 300;
-		this.lastTimeStamp = 0;
-		this.attackSpeed = 2000;
+		this.attackSpeed = seconds(2);
+		this.cooldown = this.attackSpeed;	// Entra em campo sem poder atirar
+		this.aiming = false;
 		this.score = 3;
-		this.bonus = 0;
 		this.type = 'archer';
 	}
 
 	behavior() {
-		let distance = dist(this.pos.x, this.pos.y, player.pos.x, player.pos.y);
-		archerImg[0] = archerImg[2];
-		if (distance > this.sightRadius) {
-			this.update();
-		}
-		else if ((millis() - this.lastTimeStamp) > this.attackSpeed) {
-			this.shoot();
-			this.lastTimeStamp = millis();
-		}
+		if (this.cooldown > 0) this.cooldown--;
+		// Só para e atira se não tiver parede no meio
+		const sees = this.distanceToPlayer() <= this.sightRadius && map.clear(this, player, map.tall, 3);
+		// Acabou de te ver: sempre leva um tempo mirando antes do primeiro tiro
+		if (sees && !this.aiming) this.cooldown = Math.max(this.cooldown, seconds(0.8));
+		this.aiming = sees;
+		if (!this.aiming) this.walk();
 		else {
-			let obj = player.pos.copy();
-			this.direction = obj.sub(this.pos);
-			archerImg[0] = archerImg[1];
-			this.show();
+			this.angle = this.angleToPlayer();
+			if (this.cooldown === 0) {
+				this.shoot();
+				this.cooldown = this.attackSpeed;
+			}
 		}
 	}
 
 	shoot() {
-		enemyArrows.push(new Arrow(player.pos.x, player.pos.y, this));
-		let arrowOrigin = createVector(this.pos.x, this.pos.y);
-		enemyArrows[enemyArrows.length - 1].shoot(arrowOrigin);
+		const arrow = new Arrow(this.x, this.y, this.angle, MIN_SHOT);
+		arrow.isEnemy = true;
+		enemyArrows.push(arrow);
 	}
 
-	show() {
-		push();
-		translate(this.pos.x, this.pos.y);
-		rotate(this.direction.heading());
-		imageMode(CENTER);
-		image(archerImg[0], 0, 0);
-		pop();
+	sprite() {
+		return [img.archer, this.aiming ? this.aimFrame() : this.walkFrame()];
+	}
+
+	// Puxa a corda (ou carrega a magia) no último meio segundo antes do tiro
+	aimFrame() {
+		return this.cooldown < seconds(0.5) ? 5 : 4;
 	}
 }
 
 //////////////////////////////////////////////////////////////////
-class Mage extends Enemy {
-	constructor(x, y, v, d = 20) {
-		super(x, y, v, d = 20);
-		this.sightRadius = 400;
-		this.lastTimeStamp = 0;
-		this.attackSpeed = 2000;
-		this.score = 50;
-		this.life = 5;
-		this.auraRadius = 300;
-		this.spawnP = new SpawnPoint(this.pos.x, this.pos.y, 5, Infinity, 4, 1, 0);
-		spawnPoints.push(this.spawnP);
-		this.col = 0;
-		this.type = 'mage';
+// Chega perto, mira e investe com a lança. Depois que mirou, sempre completa o golpe
+const LANCE_AIM = 1;	// Segundos mirando antes de investir
+
+class Lancer extends Enemy {
+	constructor(x, y, v = 1, d = 20) {
+		super(x, y, v, d);
+		this.range = 95;
+		this.lunge = 10;		// Velocidade da investida (dura 12 passos)
+		this.reach = 44;		// Do corpo até a ponta da lança esticada
+		this.state = 'walk';
+		this.timer = 0;
+		this.score = 2;
+		this.type = 'lancer';
 	}
 
 	behavior() {
-		bossImg[0] = bossImg[2];
-		this.aura();
-		this.spawnP.pos.set(this.pos);
-		let distance = dist(this.pos.x, this.pos.y, player.pos.x, player.pos.y);
-		if (distance > this.sightRadius) {
-			this.update();
+		if (this.timer > 0) this.timer--;
+		switch (this.state) {
+			case 'walk':
+				if (this.distanceToPlayer() < this.range && map.clear(this, player, map.solid, 3)) this.setState('windup', LANCE_AIM);
+				else this.walk();
+				break;
+			case 'windup':	// Parado, mira onde o player vai estar. A investida sai na direção final da mira
+				this.angle = turn(this.angle, this.aimAhead(), 0.3);
+				if (this.timer === 0) this.setState('thrust', 0.2);
+				break;
+			case 'thrust':
+				this.advance(this.lunge);
+				if (this.spearHits()) player.hurt();
+				if (this.timer === 0) this.setState('recover', 0.7);
+				break;
+			case 'recover':
+				if (this.timer === 0) this.state = 'walk';
 		}
-		else if ((millis() - this.lastTimeStamp) > this.attackSpeed) {
-			this.shoot();
-			this.lastTimeStamp = millis();
+	}
+
+	setState(state, time) {
+		this.state = state;
+		this.timer = seconds(time);
+	}
+
+	advance(v) {
+		for (let i = 0; i < 2; i++) { // Em dois meios passos, para não atravessar quina de parede
+			this.x += Math.cos(this.angle) * v / 2;
+			this.y += Math.sin(this.angle) * v / 2;
+			map.push(this);
 		}
-		else {
-			bossImg[0] = bossImg[1];
-			this.show();
-		}
+	}
+
+	aimAhead() {
+		const time = Math.max(this.distanceToPlayer() - this.reach, 0) / this.lunge;
+		const vx = player.x - player.px, vy = player.y - player.py;
+		return Math.atan2(player.y + vy * time - this.y, player.x + vx * time - this.x);
+	}
+
+	spearHits() {
+		return distanceToSegment(player, this, this.angle, 0, this.reach) < player.dmt / 2 + 1;
+	}
+
+	knockBack(nx, ny) {
+		super.knockBack(nx, ny);
+		this.setState('recover', 0.7);
+	}
+
+	sprite() {
+		return [img.lancer, this.state === 'windup' ? 4 : this.state === 'thrust' ? 5 : this.walkFrame()];
+	}
+
+	showWarning() {
+		if (this.state === 'windup') drawLane(this.x, this.y, this.angle, 12, this.reach + this.lunge * 12, 5);
+	}
+}
+
+//////////////////////////////////////////////////////////////////
+class Mage extends Archer {
+	constructor(x, y, v = 0.7, d = 28) {
+		super(x, y, v, d);
+		this.sightRadius = 400;
+		this.score = 50;
+		this.life = this.maxLife = 5;
+		this.auraRadius = 300;
+		this.type = 'mage';
+		// Enquanto vive, invoca reforços a cada 5 segundos e meio
+		this.spawnP = addMinionSpawn(this, 5.5, { soldier: 3, archer: 1 });
+	}
+
+	behavior() {
+		super.behavior();
+		this.spawnP.x = this.x;
+		this.spawnP.y = this.y;
 	}
 
 	aura() {
-		for (let other of enemies) {
-			if (this.type != other.type && dist(other.pos.x, other.pos.y, this.pos.x, this.pos.y) < this.auraRadius) {
-				other.bonus = 0.7;
-			}
-			else other.bonus = 0;
+		for (const other of enemies) {
+			if (other.type !== 'mage' && Math.hypot(other.x - this.x, other.y - this.y) < this.auraRadius) other.bonus = 0.7;
 		}
 	}
 
-	shoot() {
-		enemyArrows.push(new Arrow(player.pos.x, player.pos.y, this));
-		let arrowOrigin = createVector(this.pos.x, this.pos.y);
-		enemyArrows[enemyArrows.length - 1].shoot(arrowOrigin);
+	knockBack() { }
+
+	sprite() {
+		return [img.boss, this.aiming ? this.aimFrame() : this.walkFrame()];
 	}
 
-	show() {
-		push();
-		translate(this.pos.x, this.pos.y);
-		rotate(this.direction.heading());
-		image(bossImg[0], 0, 0);
-		pop();
-	}
 	die() {
-		currentScore += this.score;
-		player.money += this.score;
+		super.die();
 		this.spawnP.stop();
 	}
-
 }
+
 //////////////////////////////////////////////////////////////////
+// Chefe das ruínas: de tempos em tempos investe em linha reta.
+// Se bater numa parede fica tonto e leva dano dobrado
+class Knight extends Enemy {
+	constructor(x, y, v = 0.8, d = 32) {
+		super(x, y, v, d);
+		this.score = 60;
+		this.life = this.maxLife = 14;
+		this.type = 'knight';
+		this.state = 'walk';
+		this.timer = seconds(1.5);		// Tempo até a primeira investida
+		this.spawnP = addMinionSpawn(null, 6, { soldier: 1, lancer: 1 });
+	}
+
+	behavior() {
+		if (this.timer > 0) this.timer--;
+		switch (this.state) {
+			case 'walk':
+				if (this.timer === 0 && this.distanceToPlayer() > 70 && map.clear(this, player)) this.setState('windup', 0.9);
+				else if (this.distanceToPlayer() > 90) this.walk();
+				else this.angle = turn(this.angle, this.angleToPlayer(), 0.06);
+				break;
+			case 'windup':	// Segue o player e trava a direção um pouco antes de sair
+				if (this.timer > 20) this.angle = turn(this.angle, this.angleToPlayer(), 0.12);
+				if (this.timer === 0) this.setState('charge', 1.6);
+				break;
+			case 'charge':
+				this.charge();
+				break;
+			case 'stunned':
+				if (this.timer === 0) this.setState('walk', 2.5);
+		}
+	}
+
+	charge() {
+		for (let i = 0; i < 2; i++) {
+			this.x += Math.cos(this.angle) * 4;
+			this.y += Math.sin(this.angle) * 4;
+			if (map.push(this)) {
+				shake = 14;
+				return this.setState('stunned', 2);
+			}
+		}
+		const out = this.x < 24 || this.x > W - 24 || this.y < 24 || this.y > H - 24;
+		this.x = clamp(this.x, 24, W - 24);
+		this.y = clamp(this.y, 24, H - 24);
+		if (out && this.timer < seconds(1.4) || this.timer === 0) this.setState('walk', 3);
+	}
+
+	setState(state, time) {
+		this.state = state;
+		this.timer = seconds(time);
+	}
+
+	// O cavalo é comprido: testa ao longo do corpo, não num quadrado
+	touches(c) {
+		return distanceToSegment(c, this, this.angle, -16, 24) < 11 + c.dmt / 2;
+	}
+
+	takeHit(damage) {
+		super.takeHit(this.state === 'stunned' ? damage * 2 : damage);
+	}
+
+	knockBack() { }
+
+	sprite() {
+		switch (this.state) {
+			case 'windup': return [img.knight, 4];
+			case 'charge': return [img.knight, 5 + Math.floor(ticks / 5) % 2];
+			case 'stunned': return [img.knight, 7];
+		}
+		return [img.knight, this.walkFrame()];
+	}
+
+	showShadow(x, y) {
+		for (const d of [-14, 0, 14, 26]) drawShadow(x + Math.cos(this.angle) * d, y + Math.sin(this.angle) * d, d > 20 ? 7 : 12);
+	}
+
+	showWarning() {
+		if (this.state !== 'windup') return;
+		// A faixa vai até onde ele vai parar: numa parede ou na borda
+		let d = 40;
+		const c = Math.cos(this.angle), s = Math.sin(this.angle);
+		for (; d < 800; d += 8) {
+			const x = this.x + c * d, y = this.y + s * d;
+			if (x < 0 || x > W || y < 0 || y > H || map.solid[map.cell(x, y)]) break;
+		}
+		drawLane(this.x, this.y, this.angle, 40, d, 11);
+	}
+
+	show(k) {
+		super.show(k);
+		if (this.state !== 'stunned') return;
+		for (let i = 0; i < 3; i++) { // Estrelinhas de tonto
+			const a = ticks / 12 + i * Math.PI * 2 / 3;
+			star(this.x + Math.cos(a) * 17, this.y - 20 + Math.sin(a) * 6, 5, true);
+		}
+	}
+
+	die() {
+		super.die();
+		this.spawnP.stop();
+	}
+}
+
+//////////////////////////////////////////////////////////////////
+const ENEMY_TYPES = { soldier: Enemy, archer: Archer, lancer: Lancer, mage: Mage, knight: Knight };
+const BOSSES = ['mage', 'knight'];
+const ALERT_TIME = 1.5;		// Segundos de aviso antes de nascer
+
+// Conta o tempo em passos do jogo, não em setInterval: pausou o jogo, pausou o spawn
 class SpawnPoint {
-	constructor(x, y, t, w, s, a, m) {
-		this.pos = createVector(x, y);
-		this.minions = [s, a, m];
-		this.period = t * 1000;
-		this.manyWaves = w;
-		this.currentWave = this.manyWaves;
-		this.interval = 0;
-		this.start();
-		// this.spawnEnemies(this.minions[0],this.minions[1], this.minions[2]);
+	constructor(x, y, period, waves, minions) {
+		this.x = x;
+		this.y = y;
+		this.period = period;			// segundos
+		this.manyWaves = waves;
+		this.minions = { ...minions };	// { soldier: 2, archer: 1 }
+		this.restart();
 	}
 
-	spawnEnemies(soldiersN, archersN, magesN) {
-		for (let s = 0; s < soldiersN; s++) {
-			enemies.push(new Enemy(this.pos.x + random(-10, 10), this.pos.y + random(-10, 10), 1));
-		}
-		for (let a = 0; a < archersN; a++) {
-			enemies.push(new Archer(this.pos.x + random(-10, 10), this.pos.y + random(-10, 10), 1));
-		}
-		for (let a = 0; a < magesN; a++) {
-			enemies.push(new Mage(this.pos.x + random(-10, 10), this.pos.y + random(-10, 10), 0.7));
-		}
-		this.currentWave--;
-		if (this.currentWave == 0) {
-			this.stop();
-		}
-	}
-
-	start() {
-		this.interval = setInterval(this.spawnEnemies.bind(this), this.period, this.minions[0], this.minions[1], this.minions[2]);
-		this.currentWave = this.manyWaves;
-	}
-
-	resetInterval() {
-		clearInterval(this.interval);
-		this.interval = setInterval(this.spawnEnemies.bind(this), this.period, this.minions[0], this.minions[1], this.minions[2]);
-		this.currentWave = this.manyWaves;
-	}
-
-	addMinions(soldiersN, archersN, magesN) {
-		this.minions[0] += soldiersN;
-		this.minions[1] += archersN;
-		this.minions[2] += magesN;
-		this.resetInterval();
+	restart() {
+		this.wavesLeft = this.manyWaves;
+		this.timer = seconds(this.period);
 	}
 
 	stop() {
-		clearInterval(this.interval);
+		this.wavesLeft = 0;
+	}
+
+	get done() {
+		return this.wavesLeft <= 0;
+	}
+
+	get hasBoss() {
+		return BOSSES.some(b => this.minions[b]);
+	}
+
+	update() {
+		if (this.done || --this.timer > 0) return;
+		this.timer = seconds(this.period);
+		this.wavesLeft--;
+		for (const [type, amount] of Object.entries(this.minions)) {
+			for (let i = 0; i < amount; i++) {
+				const e = new ENEMY_TYPES[type](this.x + random(-10, 10), this.y + random(-10, 10));
+				map.push(e);
+				enemies.push(e);
+			}
+		}
+		if (this.next) [this.x, this.y] = this.next();	// Já sorteia o próximo lugar, para o alerta avisar certo
+	}
+
+	// Círculo vermelho piscando na borda, cada vez mais rápido
+	// Desenhado por cima da câmera: se o lugar está fora da tela, aparece na borda daquele lado
+	showAlert() {
+		const left = this.timer / 60, time = this.hasBoss ? ALERT_TIME * 2 : ALERT_TIME;
+		if (this.done || left > time) return;
+		const x = clamp(this.x - camera.x, 26, view.w - 26);
+		const y = clamp(this.y - camera.y, x > view.w - 230 ? 80 : 26, view.h - 26);	// Sem cobrir as skills
+		const t = 1 - left / time;
+		const on = Math.floor(left * (left < 0.6 ? 12 : 6)) % 2 === 0;
+		ctx.fillStyle = on ? 'rgba(255,0,0,.75)' : 'rgba(110,0,0,.35)';
+		ctx.beginPath();
+		ctx.arc(x, y, 20, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.strokeStyle = on ? '#ff1010' : 'rgba(150,0,0,.7)';
+		ctx.lineWidth = 3;
+		ctx.beginPath();
+		ctx.arc(x, y, 20 + 22 * (1 - t), 0, Math.PI * 2);
+		ctx.stroke();
+		drawSprite(img.alert, this.hasBoss ? 1 : 0, x, y);
 	}
 }
 
-function intersects(from, bar) {
-	if (bar) {
-		const x1 = bar.origin.x // Pontos da barreira
-		const y1 = bar.origin.y
-		const x2 = bar.ending.x
-		const y2 = bar.ending.y
-		const x3 = from.x // Linha de visão
-		const y3 = from.y
-		const x4 = player.pos.x
-		const y4 = player.pos.y
-		const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4); // Cálculo da determinante
-		if (den == 0) return;
-		const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
-		const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
-
-		return (t > 0 && t < 1 && u > 0 && u < 1) // Se intersecta
-	}
+// Reforços de chefe. Com dono, nascem em volta dele; sem dono, numa borda sorteada
+function addMinionSpawn(owner, period, minions) {
+	const side = () => SIDES[Object.keys(SIDES)[Math.floor(random(0, 4))]]();
+	const s = new SpawnPoint(...(owner ? [owner.x, owner.y] : side()), period, Infinity, minions);
+	if (!owner) s.next = side;
+	spawnPoints.push(s);
+	return s;
 }

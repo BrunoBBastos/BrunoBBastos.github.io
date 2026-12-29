@@ -1,125 +1,151 @@
+// Aparecem sorteadas no chão. Pegou, a carga já fica pronta para o próximo tiro (ou golpe, no escudo).
+// chance é o peso no sorteio
+const SKILLS = [
+	{ id: 'pierce', name: 'Perfurante', hint: 'atravessa todos', max: 9, chance: 3 },
+	{ id: 'multi', name: 'Tiro múltiplo', hint: '7 flechas', max: 9, chance: 3 },
+	{ id: 'shield', name: 'Escudo', hint: 'segura um golpe', max: 1, chance: 1 },
+];
+
 class Player {
 	constructor(x, y, v = 3, d = 20) {
-		this.pos = createVector(x, y);
-		this.acc = createVector(0, 0);
+		this.x = this.px = x;		// px, py: posição no passo anterior (para suavizar o desenho)
+		this.y = this.py = y;
 		this.speed = v;
 		this.dmt = d;
-		this.col = createVector(180, 200, 255);
-		this.money = 0;
-		this.hasSpecialArrows = 0;
+		this.skills = { pierce: 0, multi: 0, shield: 0 };	// Cargas guardadas
+		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
+		this.angle = 0;
+		this.steps = 0;				// Avança só quando anda (animação)
 	}
 
 	update() {
-		this.keyboard();
-		this.acc.setMag(this.speed);
-		this.pos.add(this.acc);
-		this.acc.set(0, 0);
-		this.show();
-	}
-
-	show() {
-		this.edges();
-		push();
-		imageMode(CENTER);
-		let dir = createVector(mouseX - this.pos.x, mouseY - this.pos.y);
-		if (arrows.length > 0) {
-			if (!arrows[arrows.length - 1].wasShot) {
-				let pointing = arrows[arrows.length - 1].heading.copy();
-				dir.set(pointing.x - mouseX, pointing.y - mouseY);
-				playerImg[0] = playerImg[1]
-			}
+		this.px = this.x;
+		this.py = this.y;
+		if (this.safe > 0) this.safe--;
+		const move = input.direction();
+		const size = Math.hypot(move.x, move.y);
+		if (size > 0) {
+			// O direcional do celular pode andar mais devagar; o teclado é sempre velocidade máxima
+			const v = this.speed * Math.min(size, 1) / size;
+			this.x += move.x * v;
+			this.y += move.y * v;
+			this.steps++;
 		}
-		else playerImg[0] = playerImg[2];
-
-		translate(this.pos.x, this.pos.y);
-		rotate(dir.heading());
-		image(playerImg[0], 0, 0);
-		pop();
+		const r = this.dmt / 2;
+		this.x = clamp(this.x, r, W - r);
+		this.y = clamp(this.y, r, H - r);
+		map.push(this);
 	}
 
-	edges() {
-		this.pos.x = constrain(this.pos.x, this.dmt / 2, width - this.dmt / 2);
-		this.pos.y = constrain(this.pos.y, this.dmt / 2, height - this.dmt / 2);
-		for (let b of barriers) {
-			wall(this, b);
+	show(k) {
+		const x = lerp(this.px, this.x, k), y = lerp(this.py, this.y, k);
+		const aim = input.aim;
+		if (aim) {
+			// Estilingue: a flecha sai para o lado oposto ao que o mouse foi puxado
+			if (aim.pull() > MIN_PULL) this.angle = aim.angle();
+		}
+		else if (input.mouse) this.angle = Math.atan2(input.mouse.y + camera.y - y, input.mouse.x + camera.x - x);
+		// Quadros 0 a 3: andando. 4 a 6: puxando a corda, conforme a força
+		const frame = aim ? 4 + Math.min(Math.floor(aim.power() * 3), 2) : Math.floor(this.steps / 7) % 4;
+		drawShadow(x, y, 11);
+		if (this.safe % 10 < 5) drawSprite(img.player, frame, x, y, this.angle);
+		if (this.skills.shield) drawSprite(img.shield, Math.floor(ticks / 6) % 4, x, y);
+
+		if (aim) {
+			// Força do tiro: enche em 1 segundo
+			const p = aim.power();
+			ctx.fillStyle = 'rgba(0,0,0,.55)';
+			ctx.fillRect(x - 17, y + 26, 34, 6);
+			ctx.fillStyle = p < 1 ? '#ffd300' : '#ff5a1f';
+			ctx.fillRect(x - 16, y + 27, 32 * p, 4);
 		}
 	}
 
-	keyboard() {
-		if (keyIsDown(87)) this.acc.y -= 3;
-		if (keyIsDown(65)) this.acc.x -= 3;
-		if (keyIsDown(83)) this.acc.y += 3;
-		if (keyIsDown(68)) this.acc.x += 3;
+	shoot(angle, power) {
+		if (drunk) angle += Math.sin(ticks / 23) * 0.15;
+		// As skills se somam: com as duas carregadas, o leque inteiro sai perfurante
+		const special = this.useSkill('pierce');
+		const amount = this.useSkill('multi') ? MULTI_ARROWS : 1;
+		for (let i = 0; i < amount; i++) {
+			const a = angle + (i - (amount - 1) / 2) * MULTI_SPREAD;
+			arrows.push(new Arrow(this.x, this.y, a, lerp(MIN_SHOT, MAX_SHOT, power), special));
+		}
+		// O leque conta como um disparo só, mas cada acerto vale: skill bem usada passa de 100% de precisão
+		arrowsFired++;
 	}
 
-	scorePoints(s) {
-		this.money += s;
+	useSkill(id) {
+		if (!this.skills[id]) return false;
+		this.skills[id]--;
+		return true;
 	}
 
-	buySpecialArrows() {
-		if (this.money >= 15) {
-			this.hasSpecialArrows++;
-			this.money -= 15;
+	gain(skill) {
+		this.skills[skill.id] = Math.min(this.skills[skill.id] + 1, skill.max);
+	}
+
+	// Levou um golpe. Só morre se não tiver escudo
+	hurt() {
+		if (this.safe > 0) return;
+		if (!this.useSkill('shield')) return finishLevel(false);
+		this.safe = seconds(1);
+		rings.push({ x: this.x, y: this.y, age: 0 });
+		for (const e of enemies) {
+			const dx = e.x - this.x, dy = e.y - this.y, d = Math.hypot(dx, dy) || 1;
+			if (d < 110) e.knockBack(dx / d, dy / d);
 		}
 	}
 }
+
+const MIN_SHOT = 7, MAX_SHOT = 12;	// Velocidade (e altura inicial) da flecha
+const GRAVITY = 0.007;
+const MULTI_ARROWS = 7, MULTI_SPREAD = 0.14;	// Quantas flechas e o ângulo entre elas
+const MIN_PULL = 4;					// Puxada menor que isso cancela o tiro
+const STUCK_TIME = 50;				// Quanto tempo a flecha fica fincada depois de cair
 
 class Arrow {
-	constructor(x, y, s, v) {
-		this.shooter = s;
-		this.pos = createVector(this.shooter.pos.x, this.shooter.pos.y, 2);
-		this.vel = createVector(0, 0, 0);
-		this.acc = createVector(0, 0, 0);
-		this.dmt = 5;
-		this.heading = createVector(x, y, 0);
-		this.finalVector = createVector(0, 0, 0);
-		this.origin = createVector(0, 0, 0);
-		this.wasShot = false;
+	constructor(x, y, angle, speed, special = false) {
+		this.x = this.px = x;
+		this.y = this.py = y;
+		this.z = speed;
+		this.vx = Math.cos(angle) * speed;
+		this.vy = Math.sin(angle) * speed;
+		this.vz = 0;
+		this.angle = angle;
+		this.isSpecial = special;
+		this.dmt = special ? 15 : 5;
+		this.hits = special ? new Set() : null;	// A perfurante atravessa, mas acerta cada inimigo uma vez só
 		this.isFlying = true;
-		this.isSpecial = false;
-		this.col = createVector(220, 220, 200);
-		this.loadingTime = millis();
+		this.isEnemy = false;
+		this.stuck = 0;
 	}
 
 	update() {
-		if (this.wasShot) {
-			this.acc.add(gravity);
-			this.vel.add(this.acc);
-			this.pos.add(this.vel);
-			this.acc.set(0, 0, 0);
-			this.show();
+		this.px = this.x;
+		this.py = this.y;
+		// Em dois meios passos, para não atravessar quina de parede
+		for (let i = 0; i < 2 && this.isFlying; i++) {
+			this.x += this.vx / 2;
+			this.y += this.vy / 2;
+			if (map.stopsArrow(this.x, this.y)) this.land();
 		}
-		if (this.pos.z <= 0) {
-			this.isFlying = false;
-		}
-		if (this.pos.x < -this.dmt || this.pos.x > width + this.dmt || this.pos.y < -this.dmt || this.pos.y > height + this.dmt) {
-			this.isFlying = false;
-		}
+		this.vz -= GRAVITY;
+		this.z += this.vz;
+		if (this.z <= 0) this.land();
+		const d = this.dmt;
+		if (this.x < -d || this.x > W + d || this.y < -d || this.y > H + d) this.isFlying = false;
 	}
 
-	show() {
-		push();
-		fill(this.col.x, this.col.y, this.col.z);
-		translate(this.pos.x, this.pos.y);
-		let dir = this.heading;
-		angleMode(RADIANS);
-		rotate(dir.heading());
-		triangle(-12, 4, -12, -4, 0, 0);
-		line(-27, 0, -12, 0);
-		pop();
+	land() {
+		if (!this.isFlying) return;
+		this.isFlying = false;
+		this.stuck = STUCK_TIME;
+		landed.push(this);
 	}
 
-	shoot(o) {
-		this.loadingTime = -this.loadingTime + millis();
-		this.loadingTime = map(this.loadingTime, 0, 1000, 7, 12, true);
-		this.origin = o;
-		this.heading = this.heading.sub(this.origin);
-		this.heading.setMag(this.loadingTime);
-		this.pos = this.shooter.pos.copy();
-		this.pos.z += this.loadingTime;
-		this.wasShot = true;
-		this.isFlying = true;
-		this.acc.add(this.heading);
+	show(k) {
+		const sprite = this.isSpecial ? img.arrowMagic : this.isEnemy ? img.arrowEnemy : img.arrow;
+		// O desenho tem a ponta na borda direita, e a posição da flecha é a ponta
+		drawSprite(sprite, 0, lerp(this.px, this.x, k), lerp(this.py, this.y, k), this.angle, -sprite.width / 2);
 	}
 }
-
