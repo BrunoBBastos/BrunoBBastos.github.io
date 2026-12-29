@@ -6,6 +6,7 @@ const YELLOW = '#ffd75e', GRAY = '#d8d5c6', ORANGE = '#ffb347';
 const screen = canvas.getContext('2d', { alpha: false });
 let ctx = screen;		// Onde se desenha agora: na tela ou na imagem do mundo (Scene.js)
 const img = {};
+const VERSION = new URL(document.currentScript.src).search;	// O ?v= do index.html vale também para as imagens
 
 // Ícones: tiras de quadros quadrados ou não; esta é a largura de um quadro
 const FRAME = { alert: 26, icons: 22, drop: 30 };
@@ -49,7 +50,7 @@ async function preload() {
 		document.fonts.load('48px manaspc').catch(() => { }),
 		...names.map(n => {
 			img[n] = new Image();
-			img[n].src = n + '.png';
+			img[n].src = n + '.png' + VERSION;
 			img[n].frame = FRAME[n];
 			return img[n].decode();
 		}),
