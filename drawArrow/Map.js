@@ -11,13 +11,13 @@
 */
 const TALL = '#oT', LOW = '~bf';
 const THEMES = {
-	campo: { ground: 'campo', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0, 1, 2],
-		dust: '#cfe0a0', chips: ['#b3b7aa', '#848f92', '#dfddc6'], air: { amount: 34, color: ['#fff6d0', '#ffffff', '#e8f5b0'], glow: '255,240,170' } },
-	jardim: { ground: 'jardim', wall: 'sebe', pillar: 'arvore', low: 'moita', floor: 'canteiro', trees: [1, 3, 0, 1],
-		dust: '#a9d8a4', chips: ['#6bb255', '#b5d86c', '#378a4d'], air: { amount: 40, color: ['#ffc4d2', '#f08fae', '#ffe9f0'] } },
+	campo: { ground: 'campo', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [2, 0, 3],
+		dust: '#cdd08a', chips: ['#ecdcb0', '#a88d74', '#8a7064'], air: { amount: 34, color: ['#fff6d0', '#ffffff', '#e8f5b0'], glow: '255,240,170' } },
+	jardim: { ground: 'jardim', wall: 'sebe', pillar: 'arvore', low: 'moita', floor: 'canteiro', trees: [1, 2, 0, 1],
+		dust: '#a5cf86', chips: ['#6bb255', '#b5d86c', '#378a4d'], air: { amount: 40, color: ['#ffcf9a', '#ffd0cf', '#fff4d2'] } },
 	// Guardado para os próximos níveis: ainda não tem área usando
 	interior: { ground: 'patio', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0],
-		dust: '#b8b4c8', chips: ['#b3b7aa', '#848f92', '#dfddc6'], air: { amount: 20, color: ['#e8e4d0'] } },
+		dust: '#b8b4c8', chips: ['#ecdcb0', '#a88d74', '#8a7064'], air: { amount: 20, color: ['#e8e4d0'] } },
 };
 const themeImages = t => [t.ground, t.wall, t.pillar, t.low, t.floor, 'arvore', 'moita', 'tombada', 'altar', 'fonte', 'chafariz', 'calcada'];
 
@@ -215,14 +215,16 @@ class GameMap {
 
 	// A água mexe, então a bacia da fonte é desenhada a cada quadro. O chafariz do meio entra em objects
 	showFountain() {
-		if (this.fountain) ctx.drawImage(img.fonte, Math.floor(ticks / 7) % 8 * 140, 0, 140, 140, W / 2 - 70, H / 2 - 74, 140, 140);
+		if (this.fountain) ctx.drawImage(img.fonte, Math.floor(ticks / 7) % 8 * 70, 0, 70, 70, W / 2 - 70, H / 2 - 70, 140, 140);
 	}
 
 	// O cenário não muda durante a partida. O que é chão (com as sombras) vira uma imagem só;
 	// o que tem altura vai para objects, porque pode ficar na frente ou atrás dos personagens
 	draw() {
 		const { theme } = this;
-		const image = newCanvas(W, H), g = image.getContext('2d');
+		const image = newCanvas(W / PX, H / PX), g = image.getContext('2d');
+		g.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
+		g.imageSmoothingEnabled = false;
 		const each = f => {
 			for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) f(this.at(c, r), c, r, (c * 7 + r * 13 + c * r) % 4);
 		};
@@ -234,61 +236,54 @@ class GameMap {
 			g.translate(W, 0);
 			g.scale(-1, 1);
 		}
-		g.fillStyle = g.createPattern(img[theme.ground], 'repeat');
-		g.fillRect(0, 0, W, H);
+		g.drawImage(img[theme.ground], 0, 0, W, H);
 		g.restore();
-		if (this.altar) g.drawImage(img.altar, W / 2 - 165, H / 2 - 165);
-		if (this.fountain) g.drawImage(img.calcada, W / 2 - 100, H / 2 - 100);
+		if (this.altar) g.drawImage(img.altar, W / 2 - 168, H / 2 - 168, 336, 336);
+		if (this.fountain) g.drawImage(img.calcada, W / 2 - 104, H / 2 - 104, 208, 208);
 		each((t, c, r, v) => {
 			if (t !== ',') return;
 			const onAltar = this.altar && Math.hypot((c + 0.5) * TILE - W / 2, (r + 0.5) * TILE - H / 2) < 170;
-			if (!onAltar) g.drawImage(img[theme.floor], v * 30, 0, 30, 30, c * TILE - 5, r * TILE - 5, 30, 30);
+			if (!onAltar) g.drawImage(img[theme.floor], v * 14, 0, 14, 14, c * TILE - 4, r * TILE - 4, 28, 28);
 		});
 
 		// Sombras projetadas para baixo e para a direita, todas juntas para não escurecer onde se cruzam
-		const shadows = newCanvas(W, H), s = shadows.getContext('2d');
-		s.fillStyle = '#0e223a';
+		const shadows = newCanvas(W / PX, H / PX), s = shadows.getContext('2d'), main = ctx, dark = '#1a2a3e';
+		s.setTransform(1 / PX, 0, 0, 1 / PX, 0, 0);
+		s.fillStyle = dark;
+		ctx = s;		// disc desenha no contexto atual
 		const slide = (x, y, w, h, dx, dy) => { // Retângulo arrastado na direção da sombra
-			for (let i = 0; i <= 8; i++) s.fillRect(x + dx * i / 8, y + dy * i / 8, w, h);
+			for (let i = 0; i <= 12; i++) s.fillRect(px(x + dx * i / 12), px(y + dy * i / 12), w, h);
 		};
 		each((t, c, r) => {
 			const x = c * TILE, y = r * TILE;
-			if (t === '#') slide(x, y, TILE, TILE, 13, 8);
+			s.fillStyle = dark;
+			if (t === '#') slide(x, y, TILE, TILE, 16, 8);
 			else if (isTree(t)) {
-				slide(x + 6, y + 8, 7, 6, 14, 9);
-				s.beginPath();
-				s.ellipse(x + 30, y + 20, 27, 17, 0.2, 0, Math.PI * 2);
-				s.fill();
+				slide(x + 6, y + 8, 6, 6, 14, 8);
+				disc(x + 34, y + 20, 32, 15, dark);
 			}
-			else if (t === 'o') slide(x + 2, y + 3, 16, 14, 20, 12);
-			else if (t !== 'f' && LOW.includes(t)) {
-				s.beginPath();
-				s.ellipse(x + 14, y + 14, 12, 8, 0, 0, Math.PI * 2);
-				s.fill();
-			}
+			else if (t === 'o') slide(x, y + 2, 18, 14, 26, 12);
+			else if (t !== 'f' && LOW.includes(t)) disc(x + 15, y + 14, 14, 7, dark);
 		});
-		if (this.fountain) {
-			s.beginPath();
-			s.arc(W / 2 + 6, H / 2 + 6, 60, 0, Math.PI * 2);
-			s.fill();
-		}
-		g.globalAlpha = 0.36;
-		g.drawImage(shadows, 0, 0);
+		if (this.fountain) disc(W / 2 + 8, H / 2 + 8, 60, 58, dark);
+		ctx = main;
+		g.globalAlpha = 0.4;
+		g.drawImage(shadows, 0, 0, W, H);
 
 		// key: linha do chão usada na ordem de profundidade
 		this.objects = [];
-		const add = (image, sx, w, h, x, y, key, more) => this.objects.push({ image, sx, w, h, x, y, key, cx: x + w / 2, alpha: 1, ...more });
+		const add = (image, sx, w, h, x, y, key, more) => this.objects.push({ image, sx, w, h, x, y, key, cx: x + w, alpha: 1, ...more });
 		for (let r = 0; r < ROWS; r++) { // Paredes: cada trecho seguido na linha vira uma peça só, sem emenda
 			for (let c = 0; c < COLS; c++) {
 				if (this.at(c, r) !== '#') continue;
 				let end = c;
 				while (this.at(end, r) === '#') end++;
-				const h = TILE + WALL_UP, strip = newCanvas((end - c) * TILE, h), p = strip.getContext('2d');
+				const T = TILE / PX, h = T + WALL_UP / PX, strip = newCanvas((end - c) * T, h), p = strip.getContext('2d');
 				for (let i = c; i < end; i++) {
 					const w = (dc, dr) => this.at(i + dc, r + dr) === '#';
 					const mask = w(0, -1) + w(1, 0) * 2 + w(0, 1) * 4 + w(-1, 0) * 8;
-					const v = theme.wall === 'sebe' ? i % 4 + r % 4 * 4 : (i * 7 + r * 5 + i * r) % 4;
-					p.drawImage(img[theme.wall], mask * TILE, v * h, TILE, h, (i - c) * TILE, 0, TILE, h);
+					const v = ((i * 73856093 ^ r * 19349663) >>> 7) % 4;		// Sorteio fixo, sem repetição visível
+					p.drawImage(img[theme.wall], mask * T, v * h, T, h, (i - c) * T, 0, T, h);
 				}
 				add(strip, 0, strip.width, h, c * TILE, r * TILE - WALL_UP, (r + 0.5) * TILE);
 				c = end;
@@ -296,13 +291,14 @@ class GameMap {
 		}
 		each((t, c, r, v) => {
 			const x = (c + 0.5) * TILE, y = (r + 0.5) * TILE;
-			if (isTree(t)) add(img.arvore, theme.trees[(c + r * 3) % theme.trees.length] * 84, 84, 112, x - 42, y - 82, y, { cover: { w: 30, h: 74 } });
-			else if (t === 'o') add(img.coluna, v * 48, 48, 76, x - 24, y - 58, y, { cover: { w: 16, h: 56 } });
-			else if (t === 'b' || (t === '~' && theme.low === 'moita')) add(img.moita, v * 40, 40, 40, x - 20, y - 26, y);
-			else if (pair(c, r)) add(img.tombada, 0, 56, 40, x + 10 - 28, y - 24, y);
-			else if (t === '~' && !pair(c - 1, r)) add(img.entulho, v * 36, 36, 36, x - 18, y - 22, y);
+			// Largura e altura em pixels do desenho; a posição é do mundo
+			if (isTree(t)) add(img.arvore, theme.trees[(c + r * 3) % theme.trees.length] * 48, 48, 56, x - 48, y - 90, y, { cover: { w: 34, h: 76 } });
+			else if (t === 'o') add(img.coluna, v * 20, 20, 38, x - 20, y - 60, y, { cover: { w: 16, h: 54 } });
+			else if (t === 'b' || (t === '~' && theme.low === 'moita')) add(img.moita, v * 22, 22, 20, x - 22, y - 24, y);
+			else if (pair(c, r)) add(img.tombada, 0, 26, 18, x + 10 - 26, y - 18, y);
+			else if (t === '~' && !pair(c - 1, r)) add(img.entulho, v * 18, 18, 18, x - 18, y - 22, y);
 		});
-		if (this.fountain) add(img.chafariz, 0, 72, 84, W / 2 - 36, H / 2 - 60, H / 2 + 6, { frames: 8 });
+		if (this.fountain) add(img.chafariz, 0, 36, 42, W / 2 - 36, H / 2 - 64, H / 2 + 6, { frames: 8 });
 		return image;
 	}
 }

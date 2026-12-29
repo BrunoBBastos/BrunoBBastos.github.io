@@ -8,11 +8,10 @@ class SkillDrop {
 
 	show() {
 		// Flutua acima do chão, com um facho de luz para não sumir no cenário
-		const up = 14 + Math.sin(ticks / 14 + this.x) * 2.5, x = Math.round(this.x);
+		const up = 14 + Math.sin(ticks / 14 + this.x) * 2.5, x = px(this.x);
 		drawShadow(x, this.y, 9 - up / 10);
-		light(x, this.y - up, 34, '255,220,120', 0.42 + 0.12 * Math.sin(ticks / 12));
-		light(x, this.y, 16, '255,220,120', 0.3);
-		drawSprite(img.drop, SKILLS.indexOf(this.skill), x, Math.round(this.y - up));
+		light(x, this.y - up, 32, '255,220,120', 0.5 + 0.12 * Math.sin(ticks / 12));
+		drawSprite(img.drop, SKILLS.indexOf(this.skill), x + 1, px(this.y - up) + 1);
 	}
 }
 

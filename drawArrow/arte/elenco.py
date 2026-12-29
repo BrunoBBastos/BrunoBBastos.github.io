@@ -1,4 +1,5 @@
-"""Personagens do jogo, em 16 direções. Cada linha da imagem é uma direção; cada coluna, um quadro."""
+"""Personagens em baixa resolução e cor chapada: 1 unidade do modelo = 1 pixel, dois tons por material, sem contorno.
+Cada linha da imagem é uma direção; cada coluna, um quadro."""
 import math, os, sys
 from multiprocessing import Pool
 import numpy as np
@@ -7,470 +8,221 @@ from r3d import *
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DIRS = 16
-
-# rampas: sombras puxadas para o azul-violeta, luz puxada para o quente
-CRIMSON = ramp('2a0f2b', '561636', '8f1f3a', 'c8323c', 'ea5a44', 'ff9566')
-CLOTH = ramp('17162c', '27264a', '3b3c63', '55587d', '777c98', 'a3a7b4')
-LEATHER = ramp('1e1424', '3b2230', '61383a', '8a5644', 'b17d57', 'd9ab78')
-GOLD = ramp('3a1f2c', '7a4526', 'bd7a2c', 'eab03f', 'ffd975', 'fff4c2')
-SKIN = ramp('4a2338', '8a4a48', 'c07a5c', 'e9a67c', 'fccba0', 'ffe6c8')
-WOOD = ramp('24142a', '4a2832', '7c4838', 'ad7247', 'd8a466', 'f4d199')
-STEEL = ramp('1a1d38', '34405f', '566a86', '8397ab', 'b7c7cf', 'eef7f4')
-BONE = ramp('2b2540', '5c5468', '958a8c', 'c9bda8', 'ece3c9', 'fffbea')
-RUST = ramp('24142a', '4c2430', '7f4034', 'b3663f', 'd9935a', 'f3c389')
-VIOLET = ramp('160f33', '2c1d57', '4a3184', '6f4cb0', '9a78d6', 'c9b0f2')
-NIGHT = ramp('0c0b1f', '191735', '29264f', '3d3a6b', '5a578d', '8482b0')
-TEAL = ramp('0c1c38', '123a52', '1b6273', '2c9191', '57bfae', 'a4e8cd')
-HORSE = ramp('120d1e', '231a2e', '3a2b3d', '56414c', '7a605f', 'a58c80')
-CYAN = ramp('1590a0', '2cc9c9', '62ece0', 'd4fff4')
-EMBER = ramp('e23a2c', 'ff6a3a', 'ffb35c', 'fff0b8')
-STRING = ramp('b9b3a6', 'e6dfcb', 'fffaea')
+RED, CLOTH, DARK = ramp('9c2038', 'e84a3c'), ramp('33406e', '5b76a8'), ramp('2b2142', '2b2142')
+WOOD, BONE, STEEL = ramp('6e3d34', 'd2914f'), ramp('a8938a', 'fbf1d6'), ramp('5a7492', 'dbe9e4')
+RUST, TEAL, VIOLET = ramp('97432e', 'ea8a45'), ramp('1c6468', '4fbf9b'), ramp('56359a', 'aa7fe6')
+NIGHT, HORSE, GOLD = ramp('28264a', '454374'), ramp('35263a', '6a4a4a'), ramp('c47f2c', 'ffd65a')
+EYE, FOE, ORB = ramp('8ff5e4', '8ff5e4'), ramp('ff4a34', 'ff4a34'), ramp('46d8cf', 'd9fff4')
+R, T, L = 2.7, 14.5, 1.05      # raio da cabeça, altura do ombro, grossura dos membros
 
 
-def arc_bow(c, h, bend, mat, up=(0, 0, 1), fwd=(1, 0, 0), pull=0., r=.95):
-    """Arco recurvo em volta de c; devolve as peças e o ponto da corda puxada."""
-    c, up, fwd = V(*c), V(*up), V(*fwd)
-    ys = np.linspace(-1, 1, 11)
-    curve = [c + up * h * y * (1 - .06 * pull) + fwd * (bend * (1 - y * y) - bend + (.9 if abs(y) > .85 else 0) - pull * .22 * y * y) for y in ys]
-    parts = [Part(blend(.8, *[cap(curve[i], curve[i + 1], r * (.75 + .5 * (1 - abs(ys[i])))) for i in range(10)]), mat),
-             Part(cap(c - up * 2.6, c + up * 2.6, r * 1.5), LEATHER)]
-    nock = c - fwd * (bend + pull)
-    for tip in (curve[0], curve[-1]):
-        parts.append(Part(cap(tip, nock, .42), STRING, line=False))
-    return parts, nock
+def P_(d, mat, glow=False): return Part(d, mat, glow=glow, line=False)
+def many(ds): return lambda P: np.min([d(P) for d in ds], 0)
 
 
-def arrow_parts(tail, d, length, mat, tip, feather):
-    tail, d = V(*tail), V(*d)
-    head = tail + d * length
-    return [Part(cap(tail, head, .55), mat, line=False), Part(cap(head, head + d * 3.4, 1.35, .2), tip),
-            Part(cap(tail, tail + d * 3.4, 1.15, .6), feather)]
-
-
-def legs(phase, mat, boot, run=1., hip=15.5, spread=3.7, stride=5.4, r=2.5):
+def legs(ph, run, mat, boot, hip=6.4, gap=1.9, stride=3.):
     out = []
     for s in (-1, 1):
-        a = phase + (math.pi if s > 0 else 0)
-        fwd = math.sin(a) * stride * run
-        up = max(math.cos(a), 0) * 4.2 * run
-        foot = V(fwd, s * spread, 1.9 + up)
-        out.append(Part(limb((0, s * spread * .8, hip), foot + V(-.4, 0, 2.5), (1.6 * run, 0, .6), r + .5, r, r - .3), mat))
-        out.append(Part(blend(1.2, ell(foot + V(1.3, 0, -.1), (3.7, 2.2, 1.9)), cap(foot + V(-.4, 0, 0), foot + V(-.5, 0, 5), 2.35, 2.6)), boot))
+        a = ph + (math.pi if s > 0 else 0)
+        f, u = math.sin(a) * stride * run, max(math.cos(a), 0) * 2 * run
+        out += [P_(cap((0, s * gap * .8, hip), (f, s * gap, 1.6 + u), L), mat), P_(cap((f - .3, s * gap, 1.2 + u), (f + 1.4, s * gap, 1 + u), L * 1.12), boot)]
     return out
 
 
-# ---------------------------------------------------------------- player: pernas e tronco separados
+def bow(c, h, b, mat, pull, up=(0, 0, 1), fwd=(1, 0, 0)):
+    c, up, F = V(*c), V(*up) / np.linalg.norm(up), V(*fwd) / np.linalg.norm(fwd)
+    ys = np.linspace(-1, 1, 7)
+    pts = [c + up * h * y + F * (b * (1 - y * y) - b - pull * .2 * y * y) for y in ys]
+    nock = c - F * (b + pull)
+    return [P_(many([cap(pts[i], pts[i + 1], .8) for i in range(6)]), mat), P_(many([cap(pts[0], nock, .3), cap(pts[-1], nock, .3)]), BONE)], nock
+
+
+def hood(z, mat, face, eye, x=0.):
+    h = blend(1, ell((x, 0, z), (R * 1.06, R, R * 1.08)), ell((x - R * .85, 0, z - R * .3), (R * .62, R * .55, R * .6)))
+    p = [P_(cut(h, ell((x + R * 1.15, 0, z - R * .22), (R * .95, R * .72, R * .8))), mat), P_(ell((x + R * .3, 0, z - R * .2), (R * .72, R * .66, R * .74)), face)]
+    return p + [P_(ell((x + R * .95, s * R * .36, z - R * .18), (.55, .52, .6)), eye, True) for s in (-1, 1)]
+
+
+def cloak(mat, w=1., low=4.6, back=3.4, z=T):
+    c = blend(1.6, ell((-.6, 0, z - .6), (2.7 * w, 3.9 * w, 2)), cap((-1.4, 0, z - 1.4), (-back, 0, low), 2.5 * w, 3.5 * w))
+    return P_(cut(c, box((3.8, 0, z - 5), (3.4, 5, 7))), mat)
+
+
 def player_legs(k):
-    if k == 0:
-        return legs(0, CLOTH, LEATHER, run=.18, spread=4)
-    return legs((k - 1) / 6 * 2 * math.pi, CLOTH, LEATHER)
+    return legs(0, .15, CLOTH, WOOD, 6) if k == 0 else legs((k - 1) / 6 * 2 * math.pi, 1, CLOTH, WOOD, 6)
 
 
 def player_body(k):
-    """k 0: arco baixo. 1 a 4: puxando a corda."""
-    p = []
-    lean = .10
-    chest = V(.5, 0, 22.5)
-    p.append(Part(blend(2, ell(chest, (4.9, 6.6, 7.2), lean), ell((0, 0, 16.4), (4.6, 5.6, 3.6))), LEATHER))
-    p.append(Part(cyl((0, 0, 16.6), 5.6, 1.1), GOLD))
-    # capa: larga nos ombros, abrindo para trás
-    cloak = blend(3.2, ell((-1.6, 0, 26.2), (6.2, 9.2, 4.6), .15), ell((-5.2, 0, 17.5), (3.5, 8.6, 11), .34), ell((-7.4, 0, 9.5), (2.7, 8.8, 7), .5))
-    cloak = bump(cloak, lambda P: .75 * np.sin(P[:, 1] * 1.05) * np.clip((24 - P[:, 2]) / 14, 0, 1))
-    p.append(Part(cut(cloak, box((6.4, 0, 14), (6, 6.4, 12))), CRIMSON))
-    p.append(Part(cap((2.6, -5.6, 27.2), (3.2, 5.6, 27.2), 1.15), GOLD))
-    # capuz com o rosto na sombra
-    hood = blend(2.2, ell((0, 0, 34.6), (7.3, 7, 7.6)), ell((-5.6, 0, 33.2), (4.4, 4, 4.4)), ell((-8.6, 0, 31), (2.6, 2.3, 2.6)))
-    p.append(Part(cut(hood, ell((6.8, 0, 33.4), (4.6, 4.7, 5.3))), CRIMSON))
-    p.append(Part(ell((2.6, 0, 33), (4.1, 4.3, 4.8)), SKIN, tint=lambda P: -.16 - .30 * np.clip((P[:, 2] - 33.4) / 3, 0, 1)))
-    for s in (-1, 1):
-        p.append(Part(ell((6.4, s * 1.9, 33), (.7, .8, 1.15)), NIGHT, line=False))
-    # aljava
-    p.append(Part(cap((-6.4, -4.4, 20), (-9.2, 4.2, 33), 2.1, 2.5), WOOD))
-    for dx, dy in ((0, 0), (1.3, 1.2), (-1.2, 1)):
-        p.append(Part(cap((-9.4 + dx, 4.4 + dy, 33.5), (-10.4 + dx, 6 + dy, 37.4), .9), STEEL if dx else GOLD))
+    """0: arco baixo. 1 a 4: puxando a corda."""
+    p = [P_(blend(1.5, ell((.2, 0, T - 4.4), (2.3, 2.9, 3.8)), ell((0, 0, 7), (2, 2.4, 2))), CLOTH), cloak(RED)]
+    p += hood(T + R * .82, RED, DARK, EYE)
     if k == 0:
-        bow, _ = arc_bow((9.2, -7.4, 19.5), 13.5, 4.6, WOOD, up=(.42, -.12, .9), fwd=(.9, -.05, -.42))
-        p += bow
-        p.append(Part(limb((.6, -7, 26.4), (8.4, -7.4, 19.6), (-1.4, -2, -1), 2.4, 2, 1.8), CLOTH))
-        p.append(Part(ell((9, -7.4, 19.6), (2, 1.9, 2)), LEATHER))
-        p.append(Part(limb((.6, 7, 26.4), (4.6, 8.2, 17), (-1.6, 1.6, 0), 2.4, 2, 1.8), CLOTH))
-        p.append(Part(ell((5, 8.2, 16.2), (1.9, 1.8, 1.9)), SKIN))
-    else:
-        pull = (2.5, 5.5, 8.5, 10.5)[k - 1]
-        bow, nock = arc_bow((14, -1.6, 27), 15, 4.8, WOOD, up=(0, -.16, .98), pull=pull)
-        p += bow + arrow_parts(nock, (1, 0, 0), 20.5, WOOD, STEEL, CRIMSON)
-        p.append(Part(limb((1, -7, 27), (13, -1.8, 27), (0, -1.6, -1), 2.4, 2, 1.8), CLOTH))
-        p.append(Part(ell((13.6, -1.7, 27), (1.9, 1.9, 2.1)), LEATHER))
-        hand = nock + V(-.6, .6, 0)
-        p.append(Part(limb((-.4, 7, 27), hand, (-3, 3.6, .6), 2.4, 2, 1.8), CLOTH))
-        p.append(Part(ell(hand, (1.9, 1.8, 1.9)), SKIN))
-    return p
+        b, _ = bow((5, -3.6, 9.4), 6, 2, WOOD, 0, (.45, -.1, .9), (.9, 0, -.45))
+        return p + b + [P_(cap((0, -3, T - 1.4), (4.4, -3.7, 9.6), L, L * .9), CLOTH), P_(cap((0, 3, T - 1.4), (1.8, 3.8, 8.6), L, L * .9), CLOTH)]
+    q = (1.2, 2.4, 3.6, 4.8)[k - 1]
+    b, nock = bow((7, -.6, T - 1.6), 6.6, 2.2, WOOD, q, (0, -.12, 1))
+    return p + b + [P_(cap(nock, nock + V(8 + q * .4, 0, 0), .5), BONE), P_(ell(nock + V(9 + q * .4, 0, 0), (1.3, .8, .8)), STEEL),
+                    P_(cap((0, -3, T - 1.4), (6.4, -.8, T - 1.6), L, L * .9), CLOTH), P_(cap((0, 3, T - 1.4), nock + V(0, .6, 0), L, L * .9), CLOTH)]
 
 
-# ---------------------------------------------------------------- esqueletos
-def skull(c, eye=EMBER, jaw=True):
-    c = V(*c)
-    head = blend(1.6, ell(c, (5.9, 5.5, 5.7)), ell(c + V(2.6, 0, -3.6), (3.2, 3.3, 2.6)))
-    p = [Part(head, BONE, tint=lambda P: -.22 * (np.abs(P[:, 2] - (c[2] - 4.4)) < .45) * (P[:, 0] > c[0] + 3))]
-    for s_ in (-1, 1):
-        p.append(Part(ell(c + V(4.3, s_ * 2.4, .1), (1.9, 1.75, 1.9)), NIGHT, line=False))
-        p.append(Part(ell(c + V(5.5, s_ * 2.4, .3), (1.15, 1.1, 1.2)), eye, glow=True, line=False))
-    return p
+def skull(z, f=.4, eye=FOE, r=R * .92):
+    p = [P_(blend(.5, ell((f, 0, z), (r, r * .95, r * .95)), ell((f + r * .4, 0, z - r * .62), (r * .55, r * .55, r * .45))), BONE)]
+    return p + [P_(ell((f + r * .92, s * r * .4, z), (.6, .56, .64)), eye, True) for s in (-1, 1)]
 
 
-def ribs(c, w=4.6, h=6, lean=.1):
-    c = V(*c)
-    body = bump(ell(c, (3.7, w, h), lean), lambda P: .75 * (np.sin(P[:, 2] * 2.1) > .15))
-    return Part(body, BONE)
-
-
-def bone_legs(phase, run=1., boot=None, stride=5.8):
-    return legs(phase, BONE, boot or BONE, run=run, spread=3.4, stride=stride, r=1.35)
-
-
-def rag(c, h, w, mat, flare=1.25):
-    """Saia de trapo."""
-    c = V(*c)
-    d = cyl(c, w * flare, h, rnd=.8, r2=w * .8)
-    return Part(cut(bump(d, lambda P: .8 * np.sin(np.arctan2(P[:, 1], P[:, 0]) * 7), .6),
-                    lambda P: (P[:, 2] - (c[2] - h + 2 + 1.7 * np.sin(np.arctan2(P[:, 1], P[:, 0]) * 5 + 1)))), mat)
+def bones(ph, run, skirt, b=0.):
+    return legs(ph, run, BONE, BONE, 6.4, 1.7) + [P_(cyl((0, 0, 6.8 + b), 2.9, 1.9, r2=2.1), skirt), P_(ell((.2, 0, T - 3.2 + b), (1.9, 2.5, 2.9)), BONE)]
 
 
 def soldier(k):
-    ph = k / 6 * 2 * math.pi
-    sw = math.sin(ph)
-    b = abs(math.cos(ph)) * .8
-    p = bone_legs(ph) + [rag((0, 0, 14.4 + b), 3.8, 4.9, RUST), ribs((.6, 0, 22 + b))]
-    p.append(Part(cap((-1, -6.2, 26 + b), (-1, 6.2, 26 + b), 1.9), STEEL))
-    p += skull((2.6, 0, 33.2 + b))
-    # elmo aberto e amassado, com crista
-    helm = cut(ell((.6, 0, 35.4 + b), (6.9, 6.5, 6.1)), box((9.4, 0, 30.8 + b), (8, 9, 5.6)))
-    p.append(Part(helm, RUST))
-    p.append(Part(cut(cyl((.6, 0, 32 + b), 6.9, .8), box((9, 0, 32 + b), (8, 9, 4))), STEEL))
-    p.append(Part(cyl((1, 0, 36.8 + b), 6.9, .7), STEEL))
-    p.append(Part(blend(1, cap((4.5, 0, 41.2 + b), (-2.5, 0, 42.6 + b), 1.3), cap((-2.5, 0, 42.6 + b), (-7, 0, 38 + b), 1.4, .8)), CRIMSON))
-    # escudo redondo na esquerda, espada na direita
-    sh = V(6.4 - sw * 1.2, -7.6, 20.5 + b)
-    p.append(Part(limb((0, -6, 26 + b), sh, (-1.5, -1, -1), 1.4, 1.2, 1.2), BONE))
-    p.append(Part(cyl(sh + V(1.4, -.4, 0), 6, .9, (.93, -.36, 0)), WOOD, tint=lambda P: -.12 * (np.sin(P[:, 1] * 2.2) > .7)))
-    p.append(Part(cut(cyl(sh + V(1.4, -.4, 0), 6.7, 1.1, (.93, -.36, 0)), cyl(sh + V(1.4, -.4, 0), 5.4, 3, (.93, -.36, 0))), STEEL))
-    p.append(Part(ell(sh + V(2.6, -.8, 0), (1.7, 1.7, 1.7)), STEEL))
-    h = V(6 + sw * 2, 7.4, 19 + b)
-    p.append(Part(limb((0, 6, 26 + b), h, (-2, 1.4, -1), 1.4, 1.2, 1.2), BONE))
-    d = V(.72, .1, .62)
-    p.append(Part(cap(h - d * 1.6, h + d * 2, .9), LEATHER))
-    p.append(Part(box(h + d * 2.4, (.8, 2.9, .9), d), GOLD))
-    p.append(Part(both(box(h + d * 10, (8, 1.55, .7), d, rnd=.3), cap(h, h + d * 17.5, 2.6, .5)), STEEL))
-    return p
+    ph = k / 6 * 2 * math.pi; b = abs(math.cos(ph)) * .5; sw = math.sin(ph); t = T + b; z = t + R * .8
+    p = bones(ph, 1, RUST, b) + skull(z)
+    p.append(P_(cut(ell((-.1, 0, z + R * .3), (R * 1.1, R * 1.06, R)), box((R * 1.5, 0, z - R * .4), (R * 1.3, R * 2, R * .75))), RUST))
+    p.append(P_(cap((R * .6, 0, z + R * 1.2), (-R * .9, 0, z + R * 1.05), .85), RED))
+    h, s = V(3.4 + sw, 4, t - 5.4), V(3.6 - sw * .6, -4, t - 5)
+    p += [P_(cap((0, 3, t - 1.6), h, L * .85), BONE), P_(cap(h, h + V(6.4, .6, 5.4), .95, .5), STEEL), P_(cap((0, -3, t - 1.6), s, L * .85), BONE)]
+    return p + [P_(cyl(s + V(.8, -.2, 0), 3.4, .7, (.93, -.36, 0)), WOOD), P_(ell(s + V(1.6, -.5, 0), (1.1, 1.1, 1.1)), STEEL)]
 
 
 def archer(k):
-    walk = k < 6
-    ph = k / 6 * 2 * math.pi if walk else 0
-    b = abs(math.cos(ph)) * .8 if walk else 0
-    p = bone_legs(ph, 1 if walk else .25) + [rag((0, 0, 14 + b), 4.4, 5, TEAL), ribs((.4, 0, 22 + b))]
-    p += skull((2.8, 0, 32.8 + b), CYAN)
-    hood = blend(2.2, ell((0, 0, 34.4 + b), (7, 6.8, 7.2)), ell((-5.4, 0, 33.5 + b), (4, 3.6, 4)), ell((-8.4, 0, 31 + b), (2.4, 2, 2.4)))
-    p.append(Part(cut(hood, ell((8, 0, 32.4 + b), (6.4, 5.4, 6.6))), TEAL))
-    p.append(Part(cut(blend(2, ell((-1, 0, 27 + b), (6, 8, 3.8)), ell((-4.4, 0, 21 + b), (2.6, 6.6, 7), .3)), box((6, 0, 19 + b), (5.4, 5.4, 6))), TEAL))
-    p.append(Part(cap((-5.2, 4, 19 + b), (-7.6, -3.6, 31 + b), 1.9, 2.2), LEATHER))
-    for dx in (-1, 1):
-        p.append(Part(cap((-7.7 + dx, -3.8, 31 + b), (-8.6 + dx, -5.4, 35.4 + b), .8), BONE))
+    walk = k < 6; ph = k / 6 * 2 * math.pi if walk else 0; b = abs(math.cos(ph)) * .5 if walk else 0; t = T + b
+    p = bones(ph, 1 if walk else .3, TEAL, b) + [cloak(TEAL, .92, 6.6, 2.4, t)] + hood(t + R * .8, TEAL, BONE, FOE)
     if walk:
-        bow, _ = arc_bow((7.4, -7.2, 19.5 + b), 12.5, 4.4, RUST, up=(.4, -.1, .9), fwd=(.9, 0, -.4))
-        p += bow
-        p.append(Part(limb((0, -6, 26 + b), (6.8, -7.2, 19.6 + b), (-1.4, -1.4, -1), 1.4, 1.2, 1.2), BONE))
-        p.append(Part(limb((0, 6, 26 + b), (3.4 + math.sin(ph) * 3, 7.4, 17.5 + b), (-1.6, 1.4, 0), 1.4, 1.2, 1.3), BONE))
-    else:
-        pull = (1.5, 8.5)[k - 6]
-        bow, nock = arc_bow((12.6, -1.4, 26.4), 14, 4.6, RUST, up=(0, -.16, .98), pull=pull)
-        p += bow + arrow_parts(nock, (1, 0, 0), 18, BONE, CYAN if k == 7 else STEEL, TEAL)
-        p.append(Part(limb((.6, -6, 26), (12, -1.6, 26.4), (0, -1.6, -1), 1.4, 1.2, 1.3), BONE))
-        p.append(Part(limb((-.4, 6, 26), nock + V(-.4, .5, 0), (-2.6, 3.4, .6), 1.4, 1.2, 1.3), BONE))
-    return p
-
-
-def spear(h, d, back, front, tip=STEEL, shaft=WOOD, tassel=VIOLET, r=.95):
-    h, d = V(*h), V(*d) / np.linalg.norm(d)
-    e = h + d * front
-    p = [Part(cap(h - d * back, e, r), shaft)]
-    blade = blend(.6, cap(e, e + d * 3.4, 1, 2.3), cap(e + d * 3.4, e + d * 10, 2.3, .15))
-    p.append(Part(blade, tip))
-    if tassel is not None:
-        p.append(Part(ell(e - d * 1.6, (1.9, 1.9, 1.9)), tassel))
-    return p
+        w, _ = bow((4.6, -3.6, 9.6 + b), 5.6, 2, RUST, 0, (.45, -.1, .9), (.9, 0, -.45))
+        return p + w + [P_(cap((0, -2.8, t - 1.6), (4, -3.6, 9.8 + b), L * .85), BONE), P_(cap((0, 2.8, t - 1.6), (1.6 + math.sin(ph), 3.6, 8.6 + b), L * .85), BONE)]
+    q = (.6, 4)[k - 6]
+    w, nock = bow((6.4, -.6, t - 1.8), 6.2, 2.2, RUST, q, (0, -.12, 1))
+    return p + w + [P_(cap(nock, nock + V(9, 0, 0), .5), BONE), P_(ell(nock + V(9.6, 0, 0), (1.3, .9, .9)), FOE if k == 7 else STEEL, k == 7),
+                    P_(cap((0, -2.8, t - 1.6), (6, -.8, t - 1.8), L * .85), BONE), P_(cap((0, 2.8, t - 1.6), nock, L * .85), BONE)]
 
 
 def lancer(k):
-    walk = k < 6
-    ph = k / 6 * 2 * math.pi if walk else 0
-    b = abs(math.cos(ph)) * .8 if walk else 0
-    low = 0 if walk else -2.2
-    if walk:
-        p = legs(ph, BONE, STEEL, spread=3.6, stride=5.8, r=1.5)
-    else:   # base aberta: um pé na frente, outro atrás
+    walk = k < 6; ph = k / 6 * 2 * math.pi if walk else 0; b = abs(math.cos(ph)) * .5 if walk else -.8; t = T - .4 + b
+    fw = 0 if walk else (-.8 if k == 6 else 1.8)
+    if walk: p = legs(ph, 1, BONE, STEEL, 6.4, 1.8)
+    else:
         p = []
-        for s_, f in ((-1, 6.4 if k == 6 else 8.4), (1, -6 if k == 6 else -8.6)):
-            p.append(Part(limb((0, s_ * 3, 14), (f, s_ * 4, 4), (2, 0, 1), 1.7, 1.5, 1.5), BONE))
-            p.append(Part(blend(1.2, ell((f + 1.3, s_ * 4, 1.9), (3.7, 2.2, 1.9)), cap((f - .4, s_ * 4, 2), (f - .5, s_ * 4, 7), 2.2, 2.5)), STEEL))
-    z = b + low
-    fwd = 0 if walk else (-1.6 if k == 6 else 3.4)
-    p.append(rag((fwd * .3, 0, 14.6 + z), 4, 5, VIOLET))
-    p.append(ribs((fwd * .7 + .4, 0, 22 + z)))
-    p.append(Part(ell((fwd * .7 + .9, 0, 22.6 + z), (4.3, 5.1, 4.6)), STEEL))
-    for s_ in (-1, 1):
-        p.append(Part(ell((fwd * .7, s_ * 6.6, 26.6 + z), (3.7, 3.2, 3)), STEEL))
-    c = V(fwd + 1.8, 0, 33.2 + z)
-    p += skull(c, EMBER)
-    # elmo fechado com pluma roxa
-    p.append(Part(cut(ell(c + V(-.8, 0, 1.4), (6.8, 6.5, 7)), box(c + V(7.4, 0, -1), (5.4, 4.6, 3.6))), STEEL))
-    p.append(Part(cap(c + V(5.6, 0, 4), c + V(7, 0, -2), .7), STEEL))
-    p.append(Part(blend(1.6, cap(c + V(2, 0, 8.6), c + V(-4.6, 0, 10), 1.6, 2.2), cap(c + V(-4.6, 0, 10), c + V(-11, 0, 3.4), 2.2, 1.3)), VIOLET))
+        for s, f in ((-1, 3.4 if k == 6 else 4.6), (1, -3.2 if k == 6 else -4.8)):
+            p += [P_(cap((fw * .4, s * 1.4, 6), (f, s * 1.9, 1.4), L), BONE), P_(cap((f - .3, s * 1.9, 1.2), (f + 1.4, s * 1.9, 1), L * 1.12), STEEL)]
+    p += [P_(cyl((fw * .4 - .3, 0, 6.8 + b), 3, 2, r2=2.2), VIOLET), P_(ell((fw * .7, 0, t - 2.8), (2.4, 3.2, 3)), STEEL)]
+    z = t + R * .75; x = fw + .2
+    p += skull(z, x)
+    p.append(P_(cut(ell((x - .3, 0, z + R * .22), (R * 1.1, R * 1.05, R * 1.08)), box((x + R * 1.4, 0, z - R * .2), (R * .9, R * .8, R * .6))), STEEL))
+    p.append(P_(blend(.8, cap((x + R * .3, 0, z + R * 1.3), (x - R * .9, 0, z + R * 1.5), .9, 1.2), cap((x - R * .9, 0, z + R * 1.5), (x - R * 1.9, 0, z + R * .4), 1.2, .7)), VIOLET))
+    def spear(a, c):
+        d = (c - a) / np.linalg.norm(c - a)
+        return [P_(cap(a, c, .72), WOOD), P_(cap(c, c + d * 4.4, 1.3, .2), STEEL)]
     if walk:
-        h = V(5.4, 7.2, 20 + z)
-        p += spear(h, (.62, -.04, .78), 14, 20)
-        p.append(Part(limb((0, 6.4, 26 + z), h, (-1.6, 1.6, -1), 1.5, 1.3, 1.4), BONE))
-        p.append(Part(limb((0, -6.4, 26 + z), (3.4 - math.sin(ph) * 3, -7.4, 18 + z), (-1.6, -1.4, 0), 1.5, 1.3, 1.4), BONE))
-    else:
-        hz = 19.5 + low
-        h = V(-1.5, 5, hz) if k == 6 else V(9, 3.6, hz)
-        g = V(8, 1.4, hz) if k == 6 else V(17, 1.2, hz)
-        p += spear(h, g - h, 13 if k == 6 else 14, 25 if k == 6 else 25)
-        p.append(Part(limb((fwd * .7, 6.4, 26 + z), h, (-3, 2.6, 0), 1.5, 1.3, 1.5), BONE))
-        p.append(Part(limb((fwd * .7, -6.4, 26 + z), g, (1, -2.6, -1), 1.5, 1.3, 1.5), BONE))
-    return p
+        h = V(2.6, 3.7, 9.6 + b)
+        return p + spear(h - V(3.4, 0, 5), h + V(6, 0, 9)) + [P_(cap((0, 3, t - 1.6), h, L * .85), BONE), P_(cap((0, -3, t - 1.6), (1.6 - math.sin(ph), -3.7, 8.8 + b), L * .85), BONE)]
+    hz, o = t - 4.4, 0 if k == 6 else 4.4
+    return p + spear(V(-9 + o, 2.6, hz), V(12.4 + o, .8, hz)) + [P_(cap((fw * .7, 3, t - 1.6), (-1.4 + o, 2.2, hz), L * .85), BONE), P_(cap((fw * .7, -3, t - 1.6), (4.4 + o, 1.4, hz), L * .85), BONE)]
 
 
-# ---------------------------------------------------------------- chefes
 def mage(k):
-    cast = k >= 4
-    t = k / 4 * 2 * math.pi
-    f = 0 if cast else math.sin(t) * 1.3      # flutua
-    p = []
-    robe = blend(3, cyl((0, 0, 16 + f), 9.6, 13, rnd=2, r2=5.4), ell((0, 0, 32 + f), (6.6, 8.8, 7)))
-    ang = lambda P: np.arctan2(P[:, 1], P[:, 0])
-    robe = bump(robe, lambda P: .95 * np.sin(ang(P) * 9 + (0 if cast else math.sin(t))) * np.clip((28 + f - P[:, 2]) / 18, 0, 1), .6)
-    hem = lambda P: (P[:, 2] - (5.6 + f + 2.2 * np.sin(ang(P) * 4 + t)))
-    p.append(Part(cut(robe, hem), VIOLET))
-    p.append(Part(cut(cyl((0, 0, 14 + f), 8.2, 12, rnd=1, r2=5), lambda P: P[:, 2] - (3 + f + 2 * np.sin(ang(P) * 5 + t + 1))), NIGHT))
-    # estola dourada na frente e gola
-    p.append(Part(both(box((8, 0, 20 + f), (6, 2.3, 13)), cyl((0, 0, 16 + f), 10.6, 14, rnd=2, r2=6.6)), GOLD, tint=lambda P: -.2 * (np.abs(np.sin(P[:, 2] * .62)) < .28)))
-    mantle = blend(2, ell((-.6, 0, 37 + f), (7.4, 11.6, 4.4)), cap((-.6, -10.5, 36.6 + f), (-1, -14.5, 40 + f), 2.6, .5), cap((-.6, 10.5, 36.6 + f), (-1, 14.5, 40 + f), 2.6, .5))
-    p.append(Part(mantle, NIGHT))
-    p.append(Part(cyl((0, 0, 40 + f), 5.4, .9), GOLD))
-    c = V(2.4, 0, 46.2 + f)
-    p += skull(c, CYAN)
-    p.append(Part(cut(blend(2, ell(c + V(-1.6, 0, 1), (7.4, 7.2, 8)), ell(c + V(-6.4, 0, -1), (4, 4.6, 6))), ell(c + V(6.4, 0, -.6), (6.4, 5.4, 6.6))), NIGHT))
-    for s_ in (-1, 1):  # chifres
-        a, m, e = c + V(-.6, s_ * 5, 5), c + V(-2.6, s_ * 10.4, 9), c + V(.6, s_ * 11, 16)
-        p.append(Part(blend(1.2, cap(a, m, 2.3, 1.8), cap(m, e, 1.8, .3)), BONE))
-    p.append(Part(blend(.8, *[cap(c + V(5.6, y, 5.2), c + V(6 - abs(y) * .3, y, 8.4 + (2.4 if y == 0 else 0)), 1, .3) for y in (-3.4, 0, 3.4)]), GOLD))
-    # cajado na direita, orbe
-    reach = 0 if not cast else (3 if k == 4 else 8)
-    h = V(8 + reach, 9.5 - reach * .5, 27 + f + (3 if cast else 0))
-    d = V(.05, .03, 1) if not cast else (V(-.1, .1, 1) if k == 4 else V(.42, -.02, .9))
-    d = d / np.linalg.norm(d)
-    p.append(Part(blend(.7, cap(h - d * (24 if not cast else 20), h + d * 20, 1.15), cap(h + d * 20, h + d * 25 + V(-2.6, 0, 0), 1.3, 1), cap(h + d * 20, h + d * 25 + V(2.8, 0, 0), 1.3, 1)), WOOD))
-    orb = h + d * 26
-    p.append(Part(ell(orb, (3.5, 3.5, 3.5) if k != 5 else (4.8, 4.8, 4.8)), CYAN, glow=True, line=False))
-    p.append(Part(limb((.6, 9, 36 + f), h, (-1, 2.4, -2), 2.8, 3.3, 3.6), VIOLET))
-    p.append(Part(ell(h, (1.9, 1.9, 1.9)), BONE))
-    if cast:
-        q = V(11 if k == 4 else 15, -7, 33 if k == 4 else 31)
-    else:
-        q = V(5, -11, 25 + f)
-    p.append(Part(limb((.6, -9, 36 + f), q - V(2, 0, 0), (-1, -2.4, -1.4), 2.8, 3.3, 3.8), VIOLET))
-    p.append(Part(ell(q, (2, 1.9, 2)), BONE))
-    if k == 5:
-        p.append(Part(ell(q + V(4.6, 0, 1), (2.3, 2.3, 2.3)), CYAN, glow=True, line=False))
-    return p
-
-
-def horse(ph, gait, head=0., rear=0.):
-    """ph fase do passo; gait 0 parado, 1 passo, 2 galope. rear empina."""
-    p = []
-    cr, sr = math.cos(rear), math.sin(rear)
-
-    def B(f, r, u):   # gira em volta das patas de trás
-        f0, u0 = f + 15, u - 14
-        return (f0 * cr - u0 * sr - 15, r, f0 * sr + u0 * cr + 14)
-    lift = 0 if gait < 2 else 2 + 2.2 * math.sin(ph)
-    z = 24 + lift
-    body = blend(5, ell(B(-13, 0, z + .6), (10, 8.6, 9.2), -rear), ell(B(12, 0, z + 1), (10, 8.2, 9.8), -rear), ell(B(0, 0, z), (15, 7.9, 8), -rear))
-    p.append(Part(body, HORSE))
-    nb, nh = B(18, 0, z + 4), B(27, 0, z + 19 - head * 14)
-    neck = blend(3, cap(nb, nh, 6.6, 4.4))
-    p.append(Part(neck, HORSE))
-    mz = V(*B(38.5, 0, z + 11 - head * 17))
-    hd = blend(2, cap(nh, V(*nh) * .5 + mz * .5 + V(0, 0, .6), 4.6, 3.8), cap(V(*nh) * .5 + mz * .5 + V(0, 0, .6), mz, 3.6, 2.8))
-    p.append(Part(hd, HORSE))
-    # testeira de aço com chifre e olhos em brasa
-    dirh = (mz - V(*nh)) / np.linalg.norm(mz - V(*nh))
-    nrm = V(-dirh[2], 0, dirh[0])
-    p.append(Part(both(bump(hd, lambda P: P * 0 @ V(0, 0, 0) - .9, 1), box(V(*nh) + dirh * 5 + nrm * 4, (6.4, 3.2, 3.6), dirh)), STEEL))
-    p.append(Part(cap(V(*nh) + dirh * 3.4 + nrm * 4, V(*nh) + dirh * 6 + nrm * 11, 1.3, .15), GOLD))
-    for s_ in (-1, 1):
-        p.append(Part(ell(V(*nh) + dirh * 3.4 + nrm * .8 + V(0, s_ * 4, 0), (1.2, 1.1, 1.2)), EMBER, glow=True, line=False))
-        p.append(Part(cap(V(*nh) + V(-1.5, s_ * 2.4, 3), V(*nh) + V(-2.5, s_ * 3.4, 8), 1.4, .3), HORSE))
-    # crina
-    mane = blend(2, *[ell(V(*nb) * (1 - t) + V(*nh) * t + V(-4.6, 0, 3.4 - t * .5), (3.4, 1.8, 3.6)) for t in (.15, .5, .85, 1.1)])
-    p.append(Part(mane, CRIMSON))
-    sway = math.sin(ph) * 3
-    tb = V(*B(-22, 0, z + 3))
-    flow = 9 if gait == 2 else 4
-    p.append(Part(blend(2, cap(tb, tb + V(-flow, sway * .4, -3), 2.2, 3), cap(tb + V(-flow, sway * .4, -3), tb + V(-flow * 1.7, sway, -13 + flow * .7), 3, .9)), CRIMSON))
-    # patas
-    for i, (f, s_, off) in enumerate(((14, -1, 0), (14, 1, .5), (-14, -1, .55), (-14, 1, .05)) if gait < 2 else ((14, -1, 0), (14, 1, .12), (-14, -1, .5), (-14, 1, .62))):
-        a = ph + off * 2 * math.pi
-        st = (0, 6, 13)[gait]
-        fx, up = math.sin(a) * st, max(math.cos(a), 0) * (0, 4, 8)[gait]
-        hip = V(*B(f, s_ * 5, z - 2))
-        if f > 0 and rear > .1:
-            foot = V(*B(f + 7 + i * 3, s_ * 5, 12 + i * 3))
-            bend = (4, 0, 2)
-        else:
-            foot = V(f + fx, s_ * 5, 2 + up)
-            bend = (3 if f > 0 else -3.4, 0, 1)
-        p.append(Part(limb(hip, foot + V(0, 0, 2), bend, 4.1, 2.5, 2), HORSE))
-        p.append(Part(cyl(foot, 2.9, 2, r2=2.3), NIGHT))
-    # manta: cobre peito e garupa
-    skirt = blend(3, ell(B(-12, 0, z - 1), (12, 10.4, 11.5), -rear), ell(B(11, 0, z - 1), (10.6, 10, 12), -rear), ell(B(0, 0, z), (14, 9.6, 9.6), -rear))
-    skirt = cut(skirt, lambda P: P[:, 2] - (z - 9 + 1.6 * np.sin(P[:, 0] * .8 + ph)) if rear < .1 else P[:, 2] - 13)
-    p.append(Part(bump(skirt, lambda P: .5 * np.sin(P[:, 0] * 1.1), .7), NIGHT, tint=lambda P: .34 * (np.abs(P[:, 2] - (z - 5.6)) < 1.1)))
-    return p, B, z
-
-
-def knight_parts(ph, gait, head, rear, lance, slump=0., arm=True):
-    p, B, z = horse(ph, gait, head, rear)
-    seat = V(*B(-3, 0, z + 9))
-    lean = {'low': .34, 'up': .05, 'free': .1}[lance] + slump
-    sL, cL = math.sin(lean), math.cos(lean)
-    at = lambda f, r, u: seat + V(f * cL + u * sL, r, -f * sL + u * cL)
-    p.append(Part(ell(seat + V(0, 0, -.6), (7.6, 6.4, 2.8)), LEATHER))
-    for s_ in (-1, 1):
-        k = seat + V(7.6, s_ * 9.4, -3)
-        p.append(Part(limb(seat + V(0, s_ * 4.6, .6), seat + V(3.4, s_ * 10.6, -14), (4.6, s_ * 2, 2.6), 3.7, 3, 2.5), STEEL))
-        p.append(Part(ell(seat + V(5, s_ * 10.6, -15.6), (4, 2.2, 2)), STEEL))
-    # tronco, capa, ombreiras
-    p.append(Part(blend(2, ell(at(.6, 0, 11), (5.6, 7.2, 7.4), lean), ell(at(0, 0, 4), (4.8, 5.8, 4), lean)), STEEL, tint=lambda P: -.10 * (np.abs(P[:, 1]) < .5)))
-    p.append(Part(cyl(at(0, 0, 4.6), 5.9, 1.2), GOLD))
-    wind = 1.6 if gait == 2 else .5
-    cloak = blend(3, ell(at(-4.6, 0, 14), (3.4, 8, 4.6), .2), ell(at(-7.4 - wind * 2, 0, 5), (3, 8.8, 9), .3 + wind * .28), ell(at(-10 - wind * 6, 0, -3 + wind * 2), (3, 8.6, 7), .4 + wind * .4))
-    p.append(Part(bump(cloak, lambda P: .8 * np.sin(P[:, 1] * 1.0 + ph), .7), CRIMSON))
-    for s_ in (-1, 1):
-        p.append(Part(blend(1.4, ell(at(0, s_ * 8.4, 15.6), (4.8, 4.2, 4)), cap(at(0, s_ * 9.4, 17), at(-1, s_ * 13.4, 21), 1.8, .3)), STEEL))
-        p.append(Part(cyl(at(0, s_ * 8.4, 14), 4.7, .8), GOLD))
-    # elmo com viseira acesa e chifres
-    c = at(1.2, 0, 24.6)
-    helm = cut(ell(c, (6.8, 6.4, 7.6), lean), box(c + V(7.4, 0, 1.2), (3.6, 5.2, 1.5), rnd=.3))
-    p.append(Part(helm, STEEL))
-    p.append(Part(box(c + V(4.4, 0, 1.2), (1.6, 4.4, 1.5), rnd=.3), EMBER, glow=True, line=False))
-    p.append(Part(cap(c + V(6.4, 0, 6), c + V(-6, 0, 5.8), .9), GOLD))
-    for s_ in (-1, 1):
-        a, m, e = c + V(-.4, s_ * 5.6, 3), c + V(-1.2, s_ * 10.6, 5.6), c + V(1.8, s_ * 12, 12)
-        p.append(Part(blend(1.2, cap(a, m, 2, 1.7), cap(m, e, 1.7, .3)), BONE))
-    sl, sr_ = at(.4, -8, 14), at(.4, 8, 14)
-    rein = V(*B(17, -2, z + 12))
-    p.append(Part(limb(sl, rein, (-1, -3, -2), 2.6, 2.2, 2.2), STEEL))
-    if lance == 'up':
-        h = at(6.5, 10, 6)
-        p.append(Part(limb(sr_, h, (-2, 2.6, -2), 2.6, 2.2, 2.4), STEEL))
-        p += spear(h, (.30, .05, .95), 14, 34, tassel=CRIMSON, shaft=NIGHT, r=1.35)
-        p.append(Part(cyl(h + V(1, .2, 3), 3.6, 1.6, (.30, .05, .95), r2=1.7), GOLD))
-    elif lance == 'low':
-        h = at(4, 10.4, 5)
-        p.append(Part(limb(sr_, h, (-4.4, 2.6, -1), 2.6, 2.2, 2.4), STEEL))
-        d = V(.985, -.12, -.14)
-        p += spear(h, d, 13, 44, tassel=CRIMSON, shaft=NIGHT, r=1.45)
-        p.append(Part(cyl(h + d * 4, 4, 2, d, r2=1.7), GOLD))
-    elif arm:
-        p.append(Part(limb(sr_, at(7, 7, 8), (-1, 3, -2), 2.6, 2.2, 2.4), STEEL))
+    cast, t = k >= 4, k / 4 * 2 * math.pi
+    f = 0 if cast else math.sin(t) * .8
+    p = [P_(blend(1.6, cyl((0, 0, 8.4 + f), 5.4, 6.6, rnd=1, r2=2.9), ell((0, 0, 16.4 + f), (3.4, 4.6, 3.4))), VIOLET)]
+    p.append(P_(cut(cyl((0, 0, 5.4 + f), 4.8, 5, rnd=.6, r2=3), lambda P: P[:, 2] - (1.6 + f)), NIGHT))
+    p.append(P_(both(box((4.4, 0, 10 + f), (3.4, 1.3, 6.6)), cyl((0, 0, 8.4 + f), 6, 7, rnd=1, r2=3.6)), GOLD))
+    p.append(P_(blend(1, ell((-.3, 0, 18.8 + f), (3.9, 5.8, 2.2)), cap((-.3, -5.2, 18.8 + f), (-.6, -7.6, 20.8 + f), 1.4, .4), cap((-.3, 5.2, 18.8 + f), (-.6, 7.6, 20.8 + f), 1.4, .4)), NIGHT))
+    z = 23.6 + f
+    p += skull(z, 1.2, EYE, 2.9)
+    p.append(P_(cut(blend(1, ell((-.5, 0, z + .5), (3.7, 3.7, 4)), ell((-2.8, 0, z - .6), (2, 2.4, 3))), ell((4, 0, z - .4), (3.4, 2.9, 3.4))), NIGHT))
+    for s in (-1, 1):
+        p.append(P_(blend(.6, cap((0, s * 2.8, z + 2.6), (-1, s * 5.4, z + 4.4), 1.2, 1), cap((-1, s * 5.4, z + 4.4), (.4, s * 5.6, z + 8), 1, .3)), BONE))
+    r = 0 if not cast else 1.6 if k == 4 else 4.2
+    h = V(4 + r, 5 - r * .4, 13.6 + f + (1.4 if cast else 0)); d = V(.05, 0, 1) if not cast else V(-.1, .1, 1) if k == 4 else V(.42, 0, .9); d /= np.linalg.norm(d)
+    p.append(P_(cap(h - d * 11, h + d * 11, .75), WOOD))
+    q = 2 if k != 5 else 2.9
+    p.append(P_(ell(h + d * 13, (q, q, q)), ORB, True))
+    g = V(3, -5.4, 12.6 + f) if not cast else V(6 + r * .6, -3.4, 16)
+    p += [P_(cap((.3, 4.4, 18 + f), h, 1.5, 2), VIOLET), P_(cap((.3, -4.4, 18 + f), g, 1.5, 2), VIOLET), P_(ell(g + V(1, 0, -.4), (1.1, 1.1, 1.1)), BONE)]
+    if k == 5: p.append(P_(ell(g + V(2.8, 0, .4), (1.4, 1.4, 1.4)), ORB, True))
     return p
 
 
 def knight(k):
-    if k < 6:
-        return knight_parts(k / 6 * 2 * math.pi, 1, 0, 0, 'up')
-    if k == 6:
-        return knight_parts(.8, 0, .25, .42, 'low')
-    if k < 11:
-        return knight_parts((k - 7) / 4 * 2 * math.pi, 2, .35, 0, 'low')
-    if k == 11:
-        return knight_parts(.4, 0, 1.25, 0, 'free', slump=.55)
-    return knight_parts(.3, 0, .1, 0, 'free')
-
-
-def lance_only(k):
-    """A lança do leque, separada do corpo para apontar para qualquer lado."""
-    return spear((10, 0, 0), (1, 0, 0), 12, 60, tassel=CRIMSON, shaft=NIGHT, r=1.5) + [Part(cyl((14, 0, 0), 4, 2, (1, 0, 0), r2=1.7), GOLD)]
-
-
-def flecha(k):
-    """0 a 2: voando (player, perfurante, inimiga), com a ponta na origem. 3 a 5: fincadas no chão."""
-    mat, tip, fe = ((WOOD, STEEL, CRIMSON), (GOLD, CYAN, VIOLET), (BONE, EMBER, NIGHT))[k % 3]
-    d = V(1, 0, 0) if k < 3 else V(.72, 0, -.69)
-    n = 26.4 if k < 3 else 20
-    p = arrow_parts(d * -n + V(0, 0, 0 if k < 3 else -2), d, n - 3.4, mat, tip, fe)
-    p[1].glow = k % 3 > 0
+    walk, charge = k < 6, 7 <= k < 11
+    ph = k / 6 * 2 * math.pi if walk else (k - 7) / 4 * 2 * math.pi if charge else .6
+    rear = .42 if k == 6 else 0; drop = 6. if k == 11 else 1.6 if charge else 0.
+    cr, sr = math.cos(rear), math.sin(rear)
+    B = lambda f, r, u: V((f + 7.5) * cr - (u - 7) * sr - 7.5, r, (f + 7.5) * sr + (u - 7) * cr + 7)
+    z = 12.4 + (1 + 1.2 * math.sin(ph) if charge else 0)
+    p = [P_(blend(2.5, ell(B(-6.5, 0, z), (5, 4.2, 4.6), -rear), ell(B(6, 0, z + .4), (5, 4.1, 4.9), -rear), ell(B(0, 0, z), (7.5, 3.9, 4), -rear)), HORSE)]
+    nb, nh, mz = B(8.6, 0, z + 2), B(13.4, 0, z + 9.4 - drop), B(18.6, 0, z + 5.8 - drop * 1.2)
+    p += [P_(cap(nb, nh, 3.4, 2.4), HORSE), P_(cap(nh, mz, 2.4, 1.6), HORSE), P_(cap(nh * .7 + mz * .3 + V(.4, 0, 1.2), nh * .3 + mz * .7 + V(.4, 0, 1), 1.5, 1.1), STEEL)]
+    p += [P_(ell(nh + V(1.6, s * 2.2, .4), (.7, .65, .7)), FOE, True) for s in (-1, 1)] + [P_(cap(nh + V(-.8, s * 1.2, 1.6), nh + V(-1.2, s * 1.6, 4), .8, .3), HORSE) for s in (-1, 1)]
+    p.append(P_(blend(1, *[ell(nb * (1 - q) + nh * q + V(-2.4, 0, 1.8), (1.8, 1., 1.9)) for q in (.1, .5, .95)]), RED))
+    tb, fl = B(-11, 0, z + 1.4), 4.6 if charge else 2
+    p.append(P_(blend(1, cap(tb, tb + V(-fl, 0, -1.4), 1.2, 1.6), cap(tb + V(-fl, 0, -1.4), tb + V(-fl * 1.7, math.sin(ph), -6.4 + fl * .7), 1.6, .6)), RED))
+    st, lf = (3, 2) if walk else (6.4, 3.8) if charge else (.6, 0)
+    for f, s, o in ((7, -1, 0), (7, 1, .5 if walk else .12), (-7, -1, .55), (-7, 1, .05 if walk else .66)):
+        a = ph + o * 2 * math.pi
+        foot = B(f + 4 + (s + 1), s * 2.4, 6 + (s + 1)) if f > 0 and rear else V(f + math.sin(a) * st, s * 2.4, 1.2 + max(math.cos(a), 0) * lf)
+        hip = B(f, s * 2.4, z - 1.4); mid = (hip + foot) / 2 + V(1.2 if f > 0 else -1.4, 0, .4)
+        p += [P_(cap(hip, mid, 1.9, 1.3), HORSE), P_(cap(mid, foot, 1.3, 1.1), HORSE), P_(ell(foot, (1.5, 1.4, 1.2)), NIGHT)]
+    sk = blend(1.5, ell(B(-6, 0, z - .4), (6, 5.1, 5.6), -rear), ell(B(5.6, 0, z - .4), (5.2, 4.9, 5.8), -rear), ell(B(0, 0, z), (7, 4.7, 4.6), -rear))
+    p.append(P_(cut(sk, lambda P: P[:, 2] - (z - 4.4 + .9 * np.sin(P[:, 0] * 1.5 + ph)) if not rear else P[:, 2] - 7), NIGHT))
+    p.append(P_(both(sk if rear else bump(sk, lambda P: P[:, 0] * 0 - .25, 1), box(B(0, 0, z - 2.6), (14, 7, .7), (cr, 0, sr))), GOLD))
+    lean = .34 if charge or k == 6 else .62 if k == 11 else .06
+    sl, cl = math.sin(lean), math.cos(lean); seat = B(-1.5, 0, z + 4.4); at = lambda f, r, u: seat + V(f * cl + u * sl, r, -f * sl + u * cl)
+    for s in (-1, 1): p += [P_(cap(seat + V(0, s * 2.4, .4), seat + V(3, s * 5.2, -3), 1.8, 1.5), STEEL), P_(cap(seat + V(3, s * 5.2, -3), seat + V(2, s * 5.3, -7.4), 1.4, 1.2), STEEL)]
+    p.append(P_(blend(1, ell(at(.3, 0, 5.4), (2.8, 3.7, 3.8), lean), ell(at(0, 0, 2), (2.4, 2.9, 2), lean)), STEEL))
+    w = 3 if charge else 0
+    p.append(P_(blend(1.6, ell(at(-2.2, 0, 7), (1.8, 4, 2.4)), ell(at(-3.8 - w * .5, 0, 2.6), (1.7, 4.4, 4.4), .3 + w * .1), ell(at(-5.2 - w * 1.4, 0, -1.4 + w), (1.7, 4.3, 3.4), .4 + w * .15)), RED))
+    p += [P_(ell(at(0, s * 4.3, 7.6), (2.4, 2.2, 2)), STEEL) for s in (-1, 1)]
+    c = at(.6, 0, 12.2)
+    p += [P_(ell(c, (3.3, 3.1, 3.7), lean), STEEL), P_(box(c + V(2.5, 0, .3), (1, 2.3, .8), rnd=.3), FOE, True)]
+    for s in (-1, 1): p.append(P_(blend(.6, cap(c + V(0, s * 2.6, 1.4), c + V(-.4, s * 5.2, 2.8), 1.1, .95), cap(c + V(-.4, s * 5.2, 2.8), c + V(1, s * 5.8, 6), .95, .3)), BONE))
+    p.append(P_(cap(at(.2, -4, 7), B(8, -1, z + 6), 1.3, 1.1), STEEL))
+    if walk:
+        h = at(3.2, 5, 3); d = V(.3, .05, .95)
+        p += [P_(cap(at(.2, 4, 7), h, 1.3, 1.1), STEEL), P_(cap(h - d * 7, h + d * 15, .85), NIGHT), P_(cap(h + d * 15, h + d * 20, 1.5, .2), STEEL), P_(ell(h + d * 14, (1.3, 1.3, 1.3)), RED)]
+    elif charge or k == 6:
+        h = at(2, 5.2, 2.4); d = V(.985, -.12, -.14)
+        p += [P_(cap(at(.2, 4, 7), h, 1.3, 1.2), STEEL), P_(cap(h - d * 6, h + d * 21, .9), NIGHT), P_(cap(h + d * 21, h + d * 27, 1.6, .2), STEEL), P_(ell(h + d * 20, (1.5, 1.5, 1.5)), RED), P_(ell(h + d * 2.4, (1.4, 2.1, 2.1)), GOLD)]
+    else: p.append(P_(cap(at(.2, 4, 7), at(3.4, 3.6, 4), 1.3, 1.2), STEEL))
     return p
 
 
-# nome: (função, quadros, largura, altura, x e y do pé dentro do quadro, direções)
+# nome: (função, quadros, largura, altura, x e y do pé dentro do quadro)
 MODELS = {
-    'player_pernas': (player_legs, 7, 48, 48, 24, 34, 16),
-    'player': (player_body, 5, 72, 72, 36, 50, 16),
-    'soldier': (soldier, 6, 60, 60, 30, 42, 16),
-    'archer': (archer, 8, 72, 68, 36, 46, 16),
-    'lancer': (lancer, 8, 112, 96, 56, 58, 16),
-    'boss': (mage, 6, 80, 92, 40, 66, 16),
-    'knight': (knight, 13, 148, 140, 74, 88, 16),
-    'lance': (lance_only, 1, 176, 140, 88, 70, 32),
-    'flecha': (flecha, 6, 72, 60, 36, 30, 48),
+    'player_pernas': (player_legs, 7, 24, 24, 12, 16), 'player': (player_body, 5, 40, 36, 20, 25), 'soldier': (soldier, 6, 34, 34, 17, 24),
+    'archer': (archer, 8, 40, 36, 20, 25), 'lancer': (lancer, 8, 60, 50, 30, 31), 'boss': (mage, 6, 44, 52, 22, 38), 'knight': (knight, 13, 80, 76, 40, 48),
 }
 
 
 def job(a):
     name, d, k = a
-    fn, n, w, h, ox, oy, dirs = MODELS[name]
-    t = d * 2 * math.pi / dirs
-    # Compensa a inclinação: na tela o boneco aponta exatamente para o ângulo do jogo
-    t = math.atan2(math.sin(t) / .76, math.cos(t))
-    thin = name in ('flecha', 'lance')
-    return a, render(fn(k), w, h, ox, oy, t, far=260 if name in ('knight', 'lance') else 170, steps=60)
+    fn, n, w, h, ox, oy = MODELS[name]
+    t = d * 2 * math.pi / DIRS
+    t = math.atan2(math.sin(t) / .76, math.cos(t))      # na tela o boneco aponta exatamente para o ângulo do jogo
+    return a, render(fn(k), w, h, ox, oy, t, far=130, steps=56, outline=False, crease_at=1.6, ao=(1.6, 3.5), rim=0, contrast=1.2)
 
 
-def build(names, dirs=None):
-    jobs = [(n, d, k) for n in names for d in (dirs or range(MODELS[n][6])) for k in range(MODELS[n][1])]
-    sheets = {n: np.zeros((MODELS[n][3] * MODELS[n][6], MODELS[n][2] * MODELS[n][1], 4), np.uint8) for n in names}
+def build(names):
+    jobs = [(n, d, k) for n in names for d in range(DIRS) for k in range(MODELS[n][1])]
+    sheets = {n: np.zeros((MODELS[n][3] * DIRS, MODELS[n][2] * MODELS[n][1], 4), np.uint8) for n in names}
     with Pool() as pool:
-        for (n, d, k), im in pool.imap_unordered(job, jobs, 4):
+        for (n, d, k), im in pool.imap_unordered(job, jobs, 8):
             w, h = MODELS[n][2:4]
-            if im[0, :, 3].any() or im[-1, :, 3].any() or im[:, 0, 3].any() or im[:, -1, 3].any():
-                print('cortado:', n, d, k)
+            if im[0, :, 3].any() or im[-1, :, 3].any() or im[:, 0, 3].any() or im[:, -1, 3].any(): print('cortado:', n, d, k)
             sheets[n][d * h:(d + 1) * h, k * w:(k + 1) * w] = im
     return sheets
 
 
 def save(name, a):
-    """Paleta indexada: a imagem fica bem menor e continua com as mesmas cores."""
+    """PNG de paleta: arquivo bem menor, mesmas cores."""
+    a = np.asarray(a, np.uint8)
+    cols, idx = np.unique(a.reshape(-1, 4), axis=0, return_inverse=True)
     im = Image.fromarray(a, 'RGBA')
-    cols = np.unique(a.reshape(-1, 4), axis=0)
     if len(cols) <= 256:
-        look = {tuple(c): i for i, c in enumerate(cols)}
-        flat = a.reshape(-1, 4).astype(np.uint32)
-        key = flat[:, 0] << 24 | flat[:, 1] << 16 | flat[:, 2] << 8 | flat[:, 3]
-        ck = cols.astype(np.uint32)
-        ck = ck[:, 0] << 24 | ck[:, 1] << 16 | ck[:, 2] << 8 | ck[:, 3]
-        o = np.argsort(ck)
-        idx = o[np.searchsorted(ck[o], key)].astype(np.uint8).reshape(a.shape[:2])
-        im = Image.fromarray(idx, 'P')
+        im = Image.fromarray(idx.reshape(a.shape[:2]).astype(np.uint8), 'P')
         im.putpalette(cols[:, :3].tobytes())
         im.save(os.path.join(OUT, name + '.png'), optimize=True, transparency=bytes(cols[:, 3].tolist()))
-    else:
-        im.save(os.path.join(OUT, name + '.png'), optimize=True)
+    else: im.save(os.path.join(OUT, name + '.png'), optimize=True)
 
 
 if __name__ == '__main__':
-    names = sys.argv[1:] or list(MODELS)
-    for n, a in build(names).items():
-        save(n, a)
+    for n, a in build(sys.argv[1:] or list(MODELS)).items(): save(n, a)

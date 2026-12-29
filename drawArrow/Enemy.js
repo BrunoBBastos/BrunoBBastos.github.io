@@ -12,7 +12,7 @@ class Enemy {
 		this.bonus = 0;			// Velocidade extra dada pela aura do mago
 		this.angle = 0;
 		this.hitAt = -99;		// Última flechada (clarão)
-		this.tall = 48;			// Altura do desenho, para a barra de vida
+		this.tall = 42;			// Altura do desenho, para a barra de vida
 		this.debris = ['#ece3c9', '#c9bda8', '#958a8c', DEBRIS[type]];
 		this.phase = Math.floor(random(0, 60));	// Para não marcharem todos no mesmo passo
 	}
@@ -115,7 +115,7 @@ class Enemy {
 		this.showShadow(x, y);
 		drawUnit(sheet, frame, x, y, this.angle);
 		const hurt = FLASH - (ticks - this.hitAt);
-		if (hurt > 0 && hurt < FLASH) drawFlash(sheet, frame, x, y, this.angle, '#fff3d6', hurt / FLASH);
+		if (hurt > 2 && hurt < FLASH) drawFlash(sheet, frame, x, y, this.angle, '#fff6e0');
 		if (this.maxLife > 1 && this.life < this.maxLife) drawBar(x, y - this.tall, 34, Math.max(this.life, 0) / this.maxLife, '#ff4a3c');
 	}
 
@@ -255,7 +255,7 @@ class Mage extends Archer {
 	constructor(x, y) {
 		super(x, y, 'mage');
 		this.score = 50;
-		this.tall = 72;
+		this.tall = 66;
 		// Enquanto vive, invoca reforços a cada 5 segundos e meio
 		this.spawnP = addMinionSpawn(this, 5.5, { soldier: 3, archer: 1 });
 	}
@@ -282,7 +282,7 @@ class Mage extends Archer {
 		super.show(k);
 		// O orbe do cajado brilha mais forte quando vai atirar
 		const [x, y] = middle(this, k), hot = this.aiming && this.cooldown < seconds(0.5);
-		light(x + Math.cos(this.angle + 0.8) * 12, y - 36, hot ? 40 : 24, '90,230,225', hot ? 0.9 : 0.55 + 0.1 * Math.sin(ticks / 12));
+		light(x + Math.cos(this.angle + 0.8) * 12, y - 40, hot ? 38 : 24, '90,230,225', hot ? 1.6 : 0.9);
 	}
 
 	die() {
@@ -303,7 +303,7 @@ class Knight extends Enemy {
 		this.state = 'walk';
 		this.timer = seconds(1.5);		// Tempo até a primeira investida
 		this.sweepWait = 0;				// Tempo até poder dar outro leque
-		this.tall = 74;
+		this.tall = 70;
 		this.spawnP = addMinionSpawn(null, 6, { soldier: 1, lancer: 1 });
 	}
 
@@ -451,11 +451,7 @@ class Knight extends Enemy {
 	}
 
 	showShadow(x, y) {
-		// Uma elipse só, comprida na direção do cavalo
-		ctx.fillStyle = SHADE;
-		ctx.beginPath();
-		ctx.ellipse(x + Math.cos(this.angle) * 5 + 4, y + Math.sin(this.angle) * 5 + 1, 32, 12, this.angle, 0, Math.PI * 2);
-		ctx.fill();
+		for (const d of [-20, -8, 4, 16, 28]) disc(x + Math.cos(this.angle) * d + 4, y + Math.sin(this.angle) * d, 13, 7, '#4a5b48');
 	}
 
 	showWarning() {
@@ -476,7 +472,13 @@ class Knight extends Enemy {
 		const { sweepReach, sweepArc } = this.tune, half = radians(sweepArc) / 2;
 		const a = this.angle + (this.state === 'sweep' ? this.blade : half);
 		// A lança solta aponta para qualquer lado: na frente do cavaleiro ou atrás dele, conforme o ângulo
-		const lance = () => drawUnit('lance', 0, this.x + Math.cos(a) * (sweepReach - 82), this.y + Math.sin(a) * (sweepReach - 82), a, 16);
+		const lance = () => {
+			const at = d => [this.x + Math.cos(a) * d, this.y - 14 + Math.sin(a) * d];
+			pixelLine(...at(-14), ...at(sweepReach - 14), '#28264a', 2);
+			pixelLine(...at(sweepReach - 18), ...at(sweepReach - 14), '#e84a3c', 3);
+			pixelLine(...at(sweepReach - 12), ...at(sweepReach - 6), '#dbe9e4', 3);
+			pixelLine(...at(sweepReach - 6), ...at(sweepReach), '#ffffff', 1);
+		};
 		if (this.state === 'sweep') this.showSwing(half);
 		if (swinging && Math.sin(a) < 0) lance();
 		super.show(k);
@@ -486,18 +488,14 @@ class Knight extends Enemy {
 		if (this.state !== 'stunned') return;
 		for (let i = 0; i < 3; i++) { // Estrelinhas de tonto
 			const t = ticks / 12 + i * Math.PI * 2 / 3;
-			star(x + Math.cos(t) * 18, y - 50 + Math.sin(t) * 6, 5, true);
+			pixelStar(x + Math.cos(t) * 18, y - 52 + Math.sin(t) * 6);
 		}
 	}
 
 	// O rastro do leque, clarão que some rápido
 	showSwing(half) {
 		const { sweepReach } = this.tune, y = this.y - 12, t = this.timer / seconds(SWEEP_SHOW);
-		ctx.fillStyle = `rgba(255,246,226,${0.7 * t})`;
-		ctx.beginPath();
-		ctx.arc(this.x, y, sweepReach, this.angle - half, this.angle + half);
-		ctx.arc(this.x, y, sweepReach * 0.5, this.angle + half, this.angle - half, true);
-		ctx.fill();
+		polygon(fanPoints(this.x, y, this.angle, half * 2, sweepReach, sweepReach * (0.4 + 0.45 * (1 - t))), t > 0.5 ? '#fff6e0' : '#ffd9a0');
 		light(this.x + Math.cos(this.angle) * 50, y + Math.sin(this.angle) * 50, 80, '255,210,150', 0.5 * t);
 	}
 
@@ -563,15 +561,8 @@ class SpawnPoint {
 		const y = clamp(this.y - camera.y, x > view.w - 230 ? 80 : 26, view.h - 26);	// Sem cobrir as skills
 		const t = 1 - left / time;
 		const on = Math.floor(left * (left < 0.6 ? 12 : 6)) % 2 === 0;
-		ctx.fillStyle = on ? 'rgba(255,0,0,.75)' : 'rgba(110,0,0,.35)';
-		ctx.beginPath();
-		ctx.arc(x, y, 20, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.strokeStyle = on ? '#ff1010' : 'rgba(150,0,0,.7)';
-		ctx.lineWidth = 3;
-		ctx.beginPath();
-		ctx.arc(x, y, 20 + 22 * (1 - t), 0, Math.PI * 2);
-		ctx.stroke();
+		disc(x, y, 21, 21, on ? '#e0281e' : 'rgba(110,20,20,.45)');
+		arcLine(x - 1, y - 1, 21 + 22 * (1 - t), 21 + 22 * (1 - t), on ? '#ff5a40' : '#8a2020');
 		drawSprite(img.alert, this.hasBoss ? 1 : 0, x, y);
 	}
 }

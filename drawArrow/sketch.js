@@ -8,8 +8,8 @@ let ctx = screen;		// Onde se desenha agora: na tela ou na imagem do mundo (Scen
 const img = {};
 const VERSION = new URL(document.currentScript.src).search;	// O ?v= do index.html vale também para as imagens
 
-// Ícones: tiras de quadros quadrados ou não; esta é a largura de um quadro
-const FRAME = { alert: 26, icons: 22, drop: 30 };
+// Ícones: tiras de quadros; esta é a largura de um quadro, em pixels do desenho
+const FRAME = { alert: 13, icons: 11, drop: 17 };
 
 // Estado da partida (startLevel, em Level.js, zera tudo)
 const view = { w: W, h: H };				// Quanto do mundo aparece na janela
@@ -313,41 +313,9 @@ function write(text, x, y, size, { color = GRAY, outline, weight = 7, align = 'c
 	}
 }
 
-function drawSprite(image, frame, x, y, angle = 0, dx = 0) {
+function drawSprite(image, frame, x, y) {
 	const w = image.frame, h = image.height;
-	ctx.save();
-	ctx.translate(x, y);
-	ctx.rotate(angle);
-	ctx.drawImage(image, frame * w, 0, w, h, dx - w / 2, -h / 2, w, h);
-	ctx.restore();
-}
-
-// Avisos vermelhos no chão: por onde o golpe vai passar
-function paintWarning() {
-	const on = ticks % 10 < 5;
-	ctx.fillStyle = `rgba(255,52,36,${on ? 0.4 : 0.24})`;
-	ctx.fill();
-	ctx.strokeStyle = `rgba(255,120,84,${on ? 0.95 : 0.6})`;
-	ctx.lineWidth = 1.5;
-	ctx.stroke();
-}
-
-function drawLane(x, y, angle, from, to, half) {
-	ctx.save();
-	ctx.translate(x, y);
-	ctx.rotate(angle);
-	ctx.beginPath();
-	ctx.rect(from, -half, to - from, half * 2);
-	ctx.restore();
-	paintWarning();
-}
-
-function drawFan(x, y, angle, reach, arc) {
-	ctx.beginPath();
-	ctx.moveTo(x, y);
-	ctx.arc(x, y, reach, angle - arc / 2, angle + arc / 2);
-	ctx.closePath();
-	paintWarning();
+	ctx.drawImage(image, frame * w, 0, w, h, Math.round(x - w), Math.round(y - h), w * PX, h * PX);
 }
 
 // Telas e botões são desenhados numa área de 800x600, ampliada ou reduzida para caber na janela

@@ -113,7 +113,7 @@ class Part:
         self.dist, self.mat, self.glow, self.tint, self.line = dist, mat, glow, tint, line
 
 
-def render(parts, w, h, ox, oy, angle=0., ground=.76, lift=.68, steps=46, outline=True, contrast=1., rim=.22, far=170, soft=False, keep=None, info=None):
+def render(parts, w, h, ox, oy, angle=0., ground=.76, lift=.68, steps=46, outline=True, contrast=1., rim=.22, far=170, soft=False, keep=None, info=None, edge=None, crease_at=2.6, ao=(3.2, 7)):
     """Desenha as peças numa imagem w x h com a origem do modelo no pixel (ox, oy).
     ground e lift: quanto a profundidade e a altura aparecem na vertical da tela."""
     sx, sy = np.meshgrid(np.arange(w) - ox + .5, np.arange(h) - oy + .5)
@@ -154,7 +154,7 @@ def render(parts, w, h, ox, oy, angle=0., ground=.76, lift=.68, steps=46, outlin
     N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
     L, B = SKY @ R, BACK @ R
     ndl = N @ L
-    ao = np.clip(scene(P + N * 3.2) / 3.2, 0, 1) * .5 + np.clip(scene(P + N * 7) / 7, 0, 1) * .5
+    ao = np.clip(scene(P + N * ao[0]) / ao[0], 0, 1) * .5 + np.clip(scene(P + N * ao[1]) / ao[1], 0, 1) * .5
     # sombra própria: um passo longo na direção da luz
     sh = np.ones(len(idx))
     for s in (2.5, 5, 9, 14, 20):
@@ -168,7 +168,7 @@ def render(parts, w, h, ox, oy, angle=0., ground=.76, lift=.68, steps=46, outlin
     crease = np.zeros((h, w), bool)
     for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
         z2, i2 = np.roll(Z, (dy, dx), (0, 1)), np.roll(I, (dy, dx), (0, 1))
-        crease |= (Z - z2 > 2.6) & (i2 >= 0) & (i2 != I)
+        crease |= (Z - z2 > crease_at) & (i2 >= 0) & (i2 != I)
     crease = crease.ravel()[idx]
     rimlight = np.clip(N @ B, 0, 1) ** 2 * rim
     out = np.zeros((len(idx), 3))
@@ -198,7 +198,7 @@ def render(parts, w, h, ox, oy, angle=0., ground=.76, lift=.68, steps=46, outlin
         pad = np.pad(A, 1)
         near = pad[:-2, 1:-1] | pad[2:, 1:-1] | pad[1:-1, :-2] | pad[1:-1, 2:]
         ring = near & ~A
-        img[ring] = OUTLINE + (235,)
+        img[ring] = tuple(edge or OUTLINE) + (255,)
     W = P @ R.T
     if keep:    # Fica só com a parte do modelo que pertence a este bloco (o resto são os vizinhos)
         x0, x1, y0, y1 = keep

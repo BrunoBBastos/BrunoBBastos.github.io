@@ -51,50 +51,33 @@ class Player {
 		if (mode === 'play') this.updatePose(x, y);
 		const { frame, legs, legsAngle, power } = this.pose;
 		drawShadow(x, y, 12);
-		const bob = legs % 3 === 2 ? 1 : 0;		// O corpo sobe um pixel no meio de cada passada
+		const bob = legs % 3 === 2 ? PX : 0;		// O corpo sobe um pixel no meio de cada passada
 		if (this.safe % 10 < 5 || mode !== 'play') {
 			drawUnit('player_pernas', legs, x, y, legsAngle);
 			drawUnit('player', frame, x, y, this.angle, bob);
 		}
 		for (const g of glows) { // Brilho curto de quando o encanto ativa
 			const t = g.age / GLOW_TIME;
-			ctx.strokeStyle = `rgba(${g.color},${0.8 * (1 - t)})`;
-			ctx.lineWidth = 2;
-			ctx.beginPath();
-			ctx.ellipse(x, y, 14 + 14 * t, 9 + 9 * t, 0, 0, Math.PI * 2);
-			ctx.stroke();
-			light(x, y - 16, 34, g.color, 0.7 * (1 - t));
+			arcLine(x, y, 14 + 14 * t, 9 + 9 * t, `rgb(${g.color})`);
+			light(x, y - 16, 34, g.color, 1.3 * (1 - t));
 		}
 		// Flecha encantada na corda
 		const magic = this.armed.pierce ? SKILLS[0] : this.armed.multi ? SKILLS[1] : null;
-		if (magic) light(x + Math.cos(this.angle) * 14, y + Math.sin(this.angle) * 14 - ARROW_HEIGHT - 3, 13, magic.glow, 0.6 + 0.15 * Math.sin(ticks / 6));
+		if (magic) light(x + Math.cos(this.angle) * 14, y + Math.sin(this.angle) * 14 - ARROW_HEIGHT - 3, 13, magic.glow, 1.5);
 		if (this.skills.shield) this.showShield(x, y);
 		// Força do tiro: enche em 1 segundo
 		if (power !== null) {
-			drawBar(x, y + 13, 30, power, power < 1 ? '#ffd975' : '#ff6a3a');
-			if (power === 1) light(x + Math.cos(this.angle) * 20, y + Math.sin(this.angle) * 20 - ARROW_HEIGHT - 3, 9, '255,220,150', 0.7);
+			drawBar(x, y + 13, 30, power, power < 1 ? '#ffd65a' : '#ff5a34');
+			if (power === 1) light(x + Math.cos(this.angle) * 20, y + Math.sin(this.angle) * 20 - ARROW_HEIGHT - 3, 9, '255,220,150', 1.4);
 		}
 	}
 
 	// Bolha em volta do corpo
 	showShield(x, y) {
-		y = Math.round(y) - 15;
-		x = Math.round(x);
-		ctx.strokeStyle = 'rgba(150,220,255,.75)';
-		ctx.fillStyle = 'rgba(120,200,255,.12)';
-		ctx.lineWidth = 1.5;
-		ctx.beginPath();
-		ctx.ellipse(x, y, 23, 26, 0, 0, Math.PI * 2);
-		ctx.fill();
-		ctx.stroke();
-		ctx.strokeStyle = 'rgba(240,252,255,.9)';
-		ctx.lineWidth = 2;
-		for (const a of [ticks / 26, ticks / 26 + Math.PI]) {
-			ctx.beginPath();
-			ctx.ellipse(x, y, 23, 26, 0, a, a + 0.6);
-			ctx.stroke();
-		}
-		light(x, y, 38, '110,190,255', 0.28);
+		y -= 16;
+		disc(x, y, 22, 25, 'rgba(150,225,235,.2)');
+		arcLine(x, y, 22, 25, '#7fd6dc');
+		for (const a of [ticks / 26, ticks / 26 + Math.PI]) arcLine(x, y, 22, 25, '#f2fffb', 1, a, a + 0.7);
 	}
 
 	// Para onde olha e que quadro mostra. Só muda com o jogo rodando: pausado ou no fim, o mouse não gira ninguém
@@ -219,20 +202,24 @@ class Arrow {
 
 	show(k) {
 		const [x, y] = middle(this, k), up = this.height;
-		const type = this.isSpecial ? 1 : this.isEnemy ? 2 : 0, onGround = !this.isFlying && !this.onWall;
-		if (!this.onWall) { // A sombra corre no chão, embaixo da flecha
-			ctx.strokeStyle = SHADE;
-			ctx.lineWidth = 2;
-			ctx.beginPath();
-			ctx.moveTo(x, y + 1);
-			ctx.lineTo(x - Math.cos(this.angle) * (onGround ? 14 : 24), y + 1 - Math.sin(this.angle) * (onGround ? 14 : 24));
-			ctx.stroke();
+		const c = Math.cos(this.angle), s = Math.sin(this.angle), onGround = !this.isFlying && !this.onWall;
+		const [shaft, tip, feather] = this.isSpecial ? ['#ffe9a8', '#d9fff4', '#aa7fe6'] : this.isEnemy ? ['#fbf1d6', '#ff4a34', '#28264a'] : ['#ffe2b0', '#ffffff', '#e84a3c'];
+		if (onGround) { // Fincada: a ponta no chão e a pena no ar
+			pixelLine(x, y, x - c * 14, y - s * 14, SHADE);
+			pixelLine(x, y, x - c * 13, y - s * 13 - 11, shaft);
+			pixelLine(x - c * 11, y - s * 11 - 9, x - c * 15, y - s * 15 - 12, feather);
+			return;
 		}
-		if (this.isSpecial && this.isFlying) { // Rastro da perfurante
-			for (let i = 1; i < 5; i++) light(x - this.vx * i * 0.9, y - this.vy * i * 0.9 - up, 13 - i * 2, '160,130,255', 0.5 - i * 0.1);
-			light(x, y - up, 20, '110,240,230', 0.9);
+		if (!this.onWall) pixelLine(x, y, x - c * 22, y - s * 22, SHADE);	// A sombra corre no chão, embaixo da flecha
+		if (this.isFlying) { // Rastro em dois tons
+			const color = this.isSpecial ? '170,130,255' : this.isEnemy ? '255,96,60' : '255,240,200', far = this.isSpecial ? 70 : 44;
+			pixelLine(x - c * 24, y - s * 24 - up, x - c * far, y - s * far - up, `rgba(${color},.28)`);
+			pixelLine(x - c * 24, y - s * 24 - up, x - c * (far + 24) / 2, y - s * (far + 24) / 2 - up, `rgba(${color},.4)`);
 		}
-		if (this.isEnemy && this.isFlying) light(x, y - up, 12, '255,96,56', 0.75);
-		drawUnit('flecha', type + (onGround ? 3 : 0), x, y, this.angle, up);
+		pixelLine(x, y - up, x - c * 22, y - s * 22 - up, shaft);
+		pixelLine(x - c * 18, y - s * 18 - up, x - c * 23, y - s * 23 - up, feather, 2);
+		pixelLine(x + c * 2, y + s * 2 - up, x - c * 2, y - s * 2 - up, tip, 2);
+		if (this.isSpecial) light(x, y - up, 15, '110,240,230', 0.8);
+		else if (this.isEnemy) light(x, y - up, 11, '255,96,56', 1.4);
 	}
 }
