@@ -1,15 +1,18 @@
 class Enemy {
-	constructor(x, y, v = 1, d = 20) {
+	constructor(x, y, type = 'soldier') {
 		this.x = this.px = x;
 		this.y = this.py = y;
-		this.vel = v;
-		this.dmt = d;
-		this.life = this.maxLife = 1;
+		this.type = type;
+		this.tune = TUNE[type];		// Velocidade, hit box etc. ficam em Tuning.js
+		this.life = this.maxLife = this.tune.life;
 		this.score = 1;
 		this.bonus = 0;			// Velocidade extra dada pela aura do mago
 		this.angle = 0;
 		this.phase = Math.floor(random(0, 60));	// Para não marcharem todos no mesmo passo
-		this.type = 'soldier';
+	}
+
+	get dmt() {
+		return this.tune.hitbox;
 	}
 
 	behavior() {
@@ -20,7 +23,7 @@ class Enemy {
 		const goal = map.wayTo(this, player);
 		const dx = goal.x - this.x, dy = goal.y - this.y;
 		const d = Math.hypot(dx, dy) || 1;
-		const v = this.vel + this.bonus;
+		const v = perTick(this.tune.speed) + this.bonus;
 		const sep = this.separate();
 		if (d > 1) this.angle = turn(this.angle, Math.atan2(dy, dx), 0.18);
 		this.x += dx / d * v + sep.x;
@@ -105,35 +108,32 @@ class Enemy {
 
 //////////////////////////////////////////////////////////////////
 class Archer extends Enemy {
-	constructor(x, y, v = 1, d = 20) {
-		super(x, y, v, d);
-		this.sightRadius = 300;
-		this.attackSpeed = seconds(2);
-		this.cooldown = this.attackSpeed;	// Entra em campo sem poder atirar
+	constructor(x, y, type = 'archer') {
+		super(x, y, type);
+		this.cooldown = seconds(this.tune.cooldown);	// Entra em campo sem poder atirar
 		this.aiming = false;
 		this.score = 3;
-		this.type = 'archer';
 	}
 
 	behavior() {
 		if (this.cooldown > 0) this.cooldown--;
 		// Só para e atira se não tiver parede no meio
-		const sees = this.distanceToPlayer() <= this.sightRadius && map.clear(this, player, map.tall, 3);
+		const sees = this.distanceToPlayer() <= this.tune.range && map.clear(this, player, map.tall, 3);
 		// Acabou de te ver: sempre leva um tempo mirando antes do primeiro tiro
-		if (sees && !this.aiming) this.cooldown = Math.max(this.cooldown, seconds(0.8));
+		if (sees && !this.aiming) this.cooldown = Math.max(this.cooldown, seconds(this.tune.aim));
 		this.aiming = sees;
 		if (!this.aiming) this.walk();
 		else {
 			this.angle = this.angleToPlayer();
 			if (this.cooldown === 0) {
 				this.shoot();
-				this.cooldown = this.attackSpeed;
+				this.cooldown = seconds(this.tune.cooldown);
 			}
 		}
 	}
 
 	shoot() {
-		const arrow = new Arrow(this.x, this.y, this.angle, MIN_SHOT);
+		const arrow = new Arrow(this.x, this.y, this.angle, perTick(this.tune.arrowSpeed), this.tune.arrowHitbox);
 		arrow.isEnemy = true;
 		enemyArrows.push(arrow);
 	}
@@ -149,39 +149,35 @@ class Archer extends Enemy {
 }
 
 //////////////////////////////////////////////////////////////////
-// Chega perto, mira e investe com a lança. Depois que mirou, sempre completa o golpe
-const LANCE_AIM = 1;	// Segundos mirando antes de investir
-
+// Chega perto, mira e investe com a lança. Depois que mirou, sempre completa o golpe.
+// Em seguida descansa, volta a perseguir como os outros e só então pode atacar de novo
 class Lancer extends Enemy {
-	constructor(x, y, v = 1, d = 20) {
-		super(x, y, v, d);
-		this.range = 95;
-		this.lunge = 10;		// Velocidade da investida (dura 12 passos)
-		this.reach = 44;		// Do corpo até a ponta da lança esticada
+	constructor(x, y) {
+		super(x, y, 'lancer');
 		this.state = 'walk';
 		this.timer = 0;
 		this.score = 2;
-		this.type = 'lancer';
 	}
 
 	behavior() {
+		const t = this.tune;
 		if (this.timer > 0) this.timer--;
 		switch (this.state) {
 			case 'walk':
-				if (this.distanceToPlayer() < this.range && map.clear(this, player, map.solid, 3)) this.setState('windup', LANCE_AIM);
+				if (this.timer === 0 && this.distanceToPlayer() < t.range && this.isFacing() && map.clear(this, player, map.solid, 3)) this.setState('windup', t.aim);
 				else this.walk();
 				break;
-			case 'windup':	// Parado, mira onde o player vai estar. A investida sai na direção final da mira
-				this.angle = turn(this.angle, this.aimAhead(), 0.3);
-				if (this.timer === 0) this.setState('thrust', 0.2);
+			case 'windup':	// Parado, gira a mira até o player. A investida sai na direção em que a mira parou
+				this.angle = turn(this.angle, this.aimAngle(), radians(perTick(t.turnSpeed)));
+				if (this.timer === 0) this.setState('thrust', t.attackTime);
 				break;
 			case 'thrust':
-				this.advance(this.lunge);
+				this.advance(perTick(t.attackSpeed));
 				if (this.spearHits()) player.hurt();
-				if (this.timer === 0) this.setState('recover', 0.7);
+				if (this.timer === 0) this.setState('recover', t.rest);
 				break;
 			case 'recover':
-				if (this.timer === 0) this.state = 'walk';
+				if (this.timer === 0) this.setState('walk', t.follow);
 		}
 	}
 
@@ -191,26 +187,33 @@ class Lancer extends Enemy {
 	}
 
 	advance(v) {
-		for (let i = 0; i < 2; i++) { // Em dois meios passos, para não atravessar quina de parede
-			this.x += Math.cos(this.angle) * v / 2;
-			this.y += Math.sin(this.angle) * v / 2;
+		const n = Math.ceil(v / 5);
+		for (let i = 0; i < n; i++) { // Em pedaços pequenos, para não atravessar quina de parede
+			this.x += Math.cos(this.angle) * v / n;
+			this.y += Math.sin(this.angle) * v / n;
 			map.push(this);
 		}
 	}
 
-	aimAhead() {
-		const time = Math.max(this.distanceToPlayer() - this.reach, 0) / this.lunge;
+	// Só começa a mirar já virado para o player; senão continua andando até se ajeitar
+	isFacing() {
+		return Math.cos(this.angleToPlayer() - this.angle) > 0.96;
+	}
+
+	aimAngle() {
+		const { reach, attackSpeed, lead } = this.tune;
+		const time = lead * Math.max(this.distanceToPlayer() - reach, 0) / perTick(attackSpeed);
 		const vx = player.x - player.px, vy = player.y - player.py;
 		return Math.atan2(player.y + vy * time - this.y, player.x + vx * time - this.x);
 	}
 
 	spearHits() {
-		return distanceToSegment(player, this, this.angle, 0, this.reach) < player.dmt / 2 + 1;
+		return distanceToSegment(player, this, this.angle, 0, this.tune.reach) < (player.dmt + this.tune.spearWidth) / 2;
 	}
 
 	knockBack(nx, ny) {
 		super.knockBack(nx, ny);
-		this.setState('recover', 0.7);
+		this.setState('recover', this.tune.rest);
 	}
 
 	sprite() {
@@ -218,19 +221,16 @@ class Lancer extends Enemy {
 	}
 
 	showWarning() {
-		if (this.state === 'windup') drawLane(this.x, this.y, this.angle, 12, this.reach + this.lunge * 12, 5);
+		const { reach, attackSpeed, attackTime } = this.tune;
+		if (this.state === 'windup') drawLane(this.x, this.y, this.angle, 12, reach + attackSpeed * attackTime, 5);
 	}
 }
 
 //////////////////////////////////////////////////////////////////
 class Mage extends Archer {
-	constructor(x, y, v = 0.7, d = 28) {
-		super(x, y, v, d);
-		this.sightRadius = 400;
+	constructor(x, y) {
+		super(x, y, 'mage');
 		this.score = 50;
-		this.life = this.maxLife = 5;
-		this.auraRadius = 300;
-		this.type = 'mage';
 		// Enquanto vive, invoca reforços a cada 5 segundos e meio
 		this.spawnP = addMinionSpawn(this, 5.5, { soldier: 3, archer: 1 });
 	}
@@ -243,7 +243,7 @@ class Mage extends Archer {
 
 	aura() {
 		for (const other of enemies) {
-			if (other.type !== 'mage' && Math.hypot(other.x - this.x, other.y - this.y) < this.auraRadius) other.bonus = 0.7;
+			if (other.type !== 'mage' && Math.hypot(other.x - this.x, other.y - this.y) < this.tune.auraRadius) other.bonus = perTick(this.tune.auraSpeed);
 		}
 	}
 
@@ -263,49 +263,49 @@ class Mage extends Archer {
 // Chefe das ruínas: de tempos em tempos investe em linha reta.
 // Se bater numa parede fica tonto e leva dano dobrado
 class Knight extends Enemy {
-	constructor(x, y, v = 0.8, d = 32) {
-		super(x, y, v, d);
+	constructor(x, y) {
+		super(x, y, 'knight');
 		this.score = 60;
-		this.life = this.maxLife = 14;
-		this.type = 'knight';
 		this.state = 'walk';
 		this.timer = seconds(1.5);		// Tempo até a primeira investida
 		this.spawnP = addMinionSpawn(null, 6, { soldier: 1, lancer: 1 });
 	}
 
 	behavior() {
+		const t = this.tune;
 		if (this.timer > 0) this.timer--;
 		switch (this.state) {
 			case 'walk':
-				if (this.timer === 0 && this.distanceToPlayer() > 70 && map.clear(this, player)) this.setState('windup', 0.9);
+				if (this.timer === 0 && this.distanceToPlayer() > t.range && map.clear(this, player)) this.setState('windup', t.aim);
 				else if (this.distanceToPlayer() > 90) this.walk();
 				else this.angle = turn(this.angle, this.angleToPlayer(), 0.06);
 				break;
 			case 'windup':	// Segue o player e trava a direção um pouco antes de sair
-				if (this.timer > 20) this.angle = turn(this.angle, this.angleToPlayer(), 0.12);
-				if (this.timer === 0) this.setState('charge', 1.6);
+				if (this.timer > seconds(t.lock)) this.angle = turn(this.angle, this.angleToPlayer(), radians(perTick(t.turnSpeed)));
+				if (this.timer === 0) this.setState('charge', t.attackTime);
 				break;
 			case 'charge':
 				this.charge();
 				break;
 			case 'stunned':
-				if (this.timer === 0) this.setState('walk', 2.5);
+				if (this.timer === 0) this.setState('walk', t.rest * 0.8);
 		}
 	}
 
 	charge() {
-		for (let i = 0; i < 2; i++) {
-			this.x += Math.cos(this.angle) * 4;
-			this.y += Math.sin(this.angle) * 4;
+		const v = perTick(this.tune.attackSpeed), n = Math.ceil(v / 5);
+		for (let i = 0; i < n; i++) {
+			this.x += Math.cos(this.angle) * v / n;
+			this.y += Math.sin(this.angle) * v / n;
 			if (map.push(this)) {
 				shake = 14;
-				return this.setState('stunned', 2);
+				return this.setState('stunned', this.tune.stun);
 			}
 		}
 		const out = this.x < 24 || this.x > W - 24 || this.y < 24 || this.y > H - 24;
 		this.x = clamp(this.x, 24, W - 24);
 		this.y = clamp(this.y, 24, H - 24);
-		if (out && this.timer < seconds(1.4) || this.timer === 0) this.setState('walk', 3);
+		if (out && this.timer < seconds(this.tune.attackTime - 0.2) || this.timer === 0) this.setState('walk', this.tune.rest);
 	}
 
 	setState(state, time) {
@@ -315,7 +315,7 @@ class Knight extends Enemy {
 
 	// O cavalo é comprido: testa ao longo do corpo, não num quadrado
 	touches(c) {
-		return distanceToSegment(c, this, this.angle, -16, 24) < 11 + c.dmt / 2;
+		return distanceToSegment(c, this, this.angle, -16, 24) < (this.dmt + c.dmt) / 2;
 	}
 
 	takeHit(damage) {

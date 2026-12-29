@@ -20,7 +20,7 @@ class Aim {
 		return Math.atan2(this.start.y - this.now.y, this.start.x - this.now.x);
 	}
 	power() {
-		return Math.min(this.ticks / seconds(1), 1);
+		return Math.min(this.ticks / Math.max(seconds(TUNE.player.charge), 1), 1);
 	}
 }
 
@@ -61,7 +61,7 @@ function toView(e) {
 }
 
 addEventListener('pointerdown', e => {
-	if (e.button !== 0 || e.target.closest('button')) return;
+	if (e.button !== 0 || (e.target !== canvas && e.target !== document.body)) return;
 	const p = toView(e);
 	setTouch(e.pointerType === 'touch');
 	input.mouse = isTouch ? null : p;
@@ -117,7 +117,7 @@ addEventListener('pointercancel', () => input.release());
 addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('keydown', e => {
-	if (e.ctrlKey || e.metaKey || e.altKey) return;
+	if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, select, textarea')) return;
 	if (DIRECTIONS[e.code]) input.keys.add(e.code);
 	else if (!['Space', 'Escape', 'Enter', 'KeyP', 'KeyB'].includes(e.code)) return;
 	e.preventDefault();

@@ -64,7 +64,7 @@ preload().then(() => {
 
 function resize() {
 	const dpr = Math.min(devicePixelRatio || 1, 2);
-	const w = innerWidth, h = innerHeight;
+	const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight;
 	// Zoom em que o mundo cobre a janela inteira: numa direção ele cabe todo, na outra a câmera rola.
 	// Em janela muito estreita ou muito larga, garante um mínimo visível para dar tempo de reagir
 	const zoom = Math.min(Math.max(w / W, h / H), w / MIN_VIEW_W, h / MIN_VIEW_H);

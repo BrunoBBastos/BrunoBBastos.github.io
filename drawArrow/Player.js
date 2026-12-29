@@ -7,15 +7,17 @@ const SKILLS = [
 ];
 
 class Player {
-	constructor(x, y, v = 3, d = 20) {
+	constructor(x, y) {
 		this.x = this.px = x;		// px, py: posição no passo anterior (para suavizar o desenho)
 		this.y = this.py = y;
-		this.speed = v;
-		this.dmt = d;
 		this.skills = { pierce: 0, multi: 0, shield: 0 };	// Cargas guardadas
 		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
 		this.angle = 0;
 		this.steps = 0;				// Avança só quando anda (animação)
+	}
+
+	get dmt() {
+		return TUNE.player.hitbox;
 	}
 
 	update() {
@@ -26,7 +28,7 @@ class Player {
 		const size = Math.hypot(move.x, move.y);
 		if (size > 0) {
 			// O direcional do celular pode andar mais devagar; o teclado é sempre velocidade máxima
-			const v = this.speed * Math.min(size, 1) / size;
+			const v = perTick(TUNE.player.speed) * Math.min(size, 1) / size;
 			this.x += move.x * v;
 			this.y += move.y * v;
 			this.steps++;
@@ -63,12 +65,14 @@ class Player {
 
 	shoot(angle, power) {
 		if (drunk) angle += Math.sin(ticks / 23) * 0.15;
+		const t = TUNE.player;
 		// As skills se somam: com as duas carregadas, o leque inteiro sai perfurante
 		const special = this.useSkill('pierce');
-		const amount = this.useSkill('multi') ? MULTI_ARROWS : 1;
+		const amount = this.useSkill('multi') ? t.multiArrows : 1;
 		for (let i = 0; i < amount; i++) {
-			const a = angle + (i - (amount - 1) / 2) * MULTI_SPREAD;
-			arrows.push(new Arrow(this.x, this.y, a, lerp(MIN_SHOT, MAX_SHOT, power), special));
+			const a = angle + (i - (amount - 1) / 2) * radians(t.multiAngle);
+			const speed = perTick(lerp(t.minShot, t.maxShot, power));
+			arrows.push(new Arrow(this.x, this.y, a, speed, special ? t.pierceHitbox : t.arrowHitbox, special));
 		}
 		// O leque conta como um disparo só, mas cada acerto vale: skill bem usada passa de 100% de precisão
 		arrowsFired++;
@@ -97,14 +101,13 @@ class Player {
 	}
 }
 
-const MIN_SHOT = 7, MAX_SHOT = 12;	// Velocidade (e altura inicial) da flecha
 const GRAVITY = 0.007;
-const MULTI_ARROWS = 7, MULTI_SPREAD = 0.14;	// Quantas flechas e o ângulo entre elas
 const MIN_PULL = 4;					// Puxada menor que isso cancela o tiro
 const STUCK_TIME = 50;				// Quanto tempo a flecha fica fincada depois de cair
 
 class Arrow {
-	constructor(x, y, angle, speed, special = false) {
+	// speed também é a altura inicial: flecha mais rápida vai mais longe
+	constructor(x, y, angle, speed, hitbox, special = false) {
 		this.x = this.px = x;
 		this.y = this.py = y;
 		this.z = speed;
@@ -113,7 +116,7 @@ class Arrow {
 		this.vz = 0;
 		this.angle = angle;
 		this.isSpecial = special;
-		this.dmt = special ? 15 : 5;
+		this.dmt = hitbox;
 		this.hits = special ? new Set() : null;	// A perfurante atravessa, mas acerta cada inimigo uma vez só
 		this.isFlying = true;
 		this.isEnemy = false;
