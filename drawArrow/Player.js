@@ -16,7 +16,9 @@ class Player {
 		this.safe = 0;				// Passos sem poder morrer, depois que o escudo quebra
 		this.angle = 0;
 		this.steps = 0;				// Avança só quando anda (animação)
-		this.pose = { frame: 0, power: null };	// Último desenho; vale enquanto o jogo está parado
+		this.moving = false;
+		this.heading = 0;			// Direção em que está andando
+		this.pose = { frame: 0, legs: 0, legsAngle: 0, power: null };	// Último desenho; vale enquanto o jogo está parado
 	}
 
 	get dmt() {
@@ -29,7 +31,9 @@ class Player {
 		if (this.safe > 0) this.safe--;
 		const move = input.direction();
 		const size = Math.hypot(move.x, move.y);
+		this.moving = size > 0;
 		if (size > 0) {
+			this.heading = Math.atan2(move.y, move.x);
 			// O direcional do celular pode andar mais devagar; o teclado é sempre velocidade máxima
 			const v = perTick(TUNE.player.speed) * Math.min(size, 1) / size;
 			this.x += move.x * v;
@@ -43,28 +47,54 @@ class Player {
 	}
 
 	show(k) {
-		const x = lerp(this.px, this.x, k), y = lerp(this.py, this.y, k);
+		const [x, y] = middle(this, k);
 		if (mode === 'play') this.updatePose(x, y);
-		const { frame, power } = this.pose;
-		drawShadow(x, y, 11);
-		if (this.safe % 10 < 5 || mode !== 'play') drawSprite(img.player, frame, x, y, this.angle);
+		const { frame, legs, legsAngle, power } = this.pose;
+		drawShadow(x, y, 12);
+		const bob = legs % 3 === 2 ? 1 : 0;		// O corpo sobe um pixel no meio de cada passada
+		if (this.safe % 10 < 5 || mode !== 'play') {
+			drawUnit('player_pernas', legs, x, y, legsAngle);
+			drawUnit('player', frame, x, y, this.angle, bob);
+		}
 		for (const g of glows) { // Brilho curto de quando o encanto ativa
 			const t = g.age / GLOW_TIME;
-			ctx.strokeStyle = `rgba(${g.color},${0.75 * (1 - t)})`;
-			ctx.lineWidth = 3;
+			ctx.strokeStyle = `rgba(${g.color},${0.8 * (1 - t)})`;
+			ctx.lineWidth = 2;
 			ctx.beginPath();
-			ctx.arc(x, y, 14 + 12 * t, 0, Math.PI * 2);
+			ctx.ellipse(x, y, 14 + 14 * t, 9 + 9 * t, 0, 0, Math.PI * 2);
+			ctx.stroke();
+			light(x, y - 16, 34, g.color, 0.7 * (1 - t));
+		}
+		// Flecha encantada na corda
+		const magic = this.armed.pierce ? SKILLS[0] : this.armed.multi ? SKILLS[1] : null;
+		if (magic) light(x + Math.cos(this.angle) * 14, y + Math.sin(this.angle) * 14 - ARROW_HEIGHT - 3, 13, magic.glow, 0.6 + 0.15 * Math.sin(ticks / 6));
+		if (this.skills.shield) this.showShield(x, y);
+		// Força do tiro: enche em 1 segundo
+		if (power !== null) {
+			drawBar(x, y + 13, 30, power, power < 1 ? '#ffd975' : '#ff6a3a');
+			if (power === 1) light(x + Math.cos(this.angle) * 20, y + Math.sin(this.angle) * 20 - ARROW_HEIGHT - 3, 9, '255,220,150', 0.7);
+		}
+	}
+
+	// Bolha em volta do corpo
+	showShield(x, y) {
+		y = Math.round(y) - 15;
+		x = Math.round(x);
+		ctx.strokeStyle = 'rgba(150,220,255,.75)';
+		ctx.fillStyle = 'rgba(120,200,255,.12)';
+		ctx.lineWidth = 1.5;
+		ctx.beginPath();
+		ctx.ellipse(x, y, 23, 26, 0, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.stroke();
+		ctx.strokeStyle = 'rgba(240,252,255,.9)';
+		ctx.lineWidth = 2;
+		for (const a of [ticks / 26, ticks / 26 + Math.PI]) {
+			ctx.beginPath();
+			ctx.ellipse(x, y, 23, 26, 0, a, a + 0.6);
 			ctx.stroke();
 		}
-		if (this.skills.shield) drawSprite(img.shield, Math.floor(ticks / 6) % 4, x, y);
-
-		if (power !== null) {
-			// Força do tiro: enche em 1 segundo
-			ctx.fillStyle = 'rgba(0,0,0,.55)';
-			ctx.fillRect(x - 17, y + 26, 34, 6);
-			ctx.fillStyle = power < 1 ? '#ffd300' : '#ff5a1f';
-			ctx.fillRect(x - 16, y + 27, 32 * power, 4);
-		}
+		light(x, y, 38, '110,190,255', 0.28);
 	}
 
 	// Para onde olha e que quadro mostra. Só muda com o jogo rodando: pausado ou no fim, o mouse não gira ninguém
@@ -75,9 +105,15 @@ class Player {
 			if (aim.pull() > MIN_PULL) this.angle = aim.angle();
 		}
 		else if (input.mouse) this.angle = Math.atan2(input.mouse.y + camera.y - y, input.mouse.x + camera.x - x);
-		this.pose.power = aim ? aim.power() : null;
-		// Quadros 0 a 3: andando. 4 a 6: puxando a corda, conforme a força
-		this.pose.frame = aim ? 4 + Math.min(Math.floor(aim.power() * 3), 2) : Math.floor(this.steps / 7) % 4;
+		// As pernas seguem o movimento e o tronco segue a mira. Se anda de costas, as pernas invertem o passo
+		let legs = 0, legsAngle = this.angle;
+		if (this.moving) {
+			const back = Math.cos(this.heading - this.angle) < -0.3, step = Math.floor(this.steps / 5) % 6;
+			legs = 1 + (back ? 5 - step : step);
+			legsAngle = this.heading + (back ? Math.PI : 0);
+		}
+		// Quadro 0: arco baixo. 1 a 4: puxando a corda, conforme a força
+		this.pose = { legs, legsAngle, frame: aim ? 1 + Math.min(Math.floor(aim.power() * 3.4), 3) : 0, power: aim ? aim.power() : null };
 	}
 
 	shoot(angle, power) {
@@ -136,7 +172,7 @@ class Arrow {
 	constructor(x, y, angle, speed, hitbox, special = false) {
 		this.x = this.px = x;
 		this.y = this.py = y;
-		this.z = speed;
+		this.z = this.z0 = speed;
 		this.vx = Math.cos(angle) * speed;
 		this.vy = Math.sin(angle) * speed;
 		this.vz = 0;
@@ -145,6 +181,7 @@ class Arrow {
 		this.dmt = hitbox;
 		this.hits = special ? new Set() : null;	// A perfurante atravessa, mas acerta cada inimigo uma vez só
 		this.isFlying = true;
+		this.onWall = false;
 		this.isEnemy = false;
 		this.stuck = 0;
 	}
@@ -156,7 +193,11 @@ class Arrow {
 		for (let i = 0; i < 2 && this.isFlying; i++) {
 			this.x += this.vx / 2;
 			this.y += this.vy / 2;
-			if (map.stopsArrow(this.x, this.y)) this.land();
+			if (map.stopsArrow(this.x, this.y)) {
+				this.onWall = true;		// Fica fincada na altura em que bateu
+				burst(this.x - this.vx, this.y - this.vy, this.height, 4, map.theme.chips, 0.6);
+				this.land();
+			}
 		}
 		this.vz -= GRAVITY;
 		this.z += this.vz;
@@ -172,9 +213,26 @@ class Arrow {
 		landed.push(this);
 	}
 
+	get height() {
+		return ARROW_HEIGHT * Math.max(this.z, 0) / this.z0;
+	}
+
 	show(k) {
-		const sprite = this.isSpecial ? img.arrowMagic : this.isEnemy ? img.arrowEnemy : img.arrow;
-		// O desenho tem a ponta na borda direita, e a posição da flecha é a ponta
-		drawSprite(sprite, 0, lerp(this.px, this.x, k), lerp(this.py, this.y, k), this.angle, -sprite.width / 2);
+		const [x, y] = middle(this, k), up = this.height;
+		const type = this.isSpecial ? 1 : this.isEnemy ? 2 : 0, onGround = !this.isFlying && !this.onWall;
+		if (!this.onWall) { // A sombra corre no chão, embaixo da flecha
+			ctx.strokeStyle = SHADE;
+			ctx.lineWidth = 2;
+			ctx.beginPath();
+			ctx.moveTo(x, y + 1);
+			ctx.lineTo(x - Math.cos(this.angle) * (onGround ? 14 : 24), y + 1 - Math.sin(this.angle) * (onGround ? 14 : 24));
+			ctx.stroke();
+		}
+		if (this.isSpecial && this.isFlying) { // Rastro da perfurante
+			for (let i = 1; i < 5; i++) light(x - this.vx * i * 0.9, y - this.vy * i * 0.9 - up, 13 - i * 2, '160,130,255', 0.5 - i * 0.1);
+			light(x, y - up, 20, '110,240,230', 0.9);
+		}
+		if (this.isEnemy && this.isFlying) light(x, y - up, 12, '255,96,56', 0.75);
+		drawUnit('flecha', type + (onGround ? 3 : 0), x, y, this.angle, up);
 	}
 }

@@ -11,13 +11,17 @@
 */
 const TALL = '#oT', LOW = '~bf';
 const THEMES = {
-	campo: { ground: 'campo', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0, 1, 3] },
-	jardim: { ground: 'jardim', wall: 'sebe', pillar: 'arvore', low: 'moita', floor: 'canteiro', trees: [0, 1, 2, 3] },
+	campo: { ground: 'campo', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0, 1, 2],
+		dust: '#cfe0a0', chips: ['#b3b7aa', '#848f92', '#dfddc6'], air: { amount: 34, color: ['#fff6d0', '#ffffff', '#e8f5b0'], glow: '255,240,170' } },
+	jardim: { ground: 'jardim', wall: 'sebe', pillar: 'arvore', low: 'moita', floor: 'canteiro', trees: [1, 3, 0, 1],
+		dust: '#a9d8a4', chips: ['#6bb255', '#b5d86c', '#378a4d'], air: { amount: 40, color: ['#ffc4d2', '#f08fae', '#ffe9f0'] } },
 	// Guardado para os próximos níveis: ainda não tem área usando
-	interior: { ground: 'patio', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0] },
+	interior: { ground: 'patio', wall: 'ruinas', pillar: 'coluna', low: 'entulho', floor: 'laje', trees: [0],
+		dust: '#b8b4c8', chips: ['#b3b7aa', '#848f92', '#dfddc6'], air: { amount: 20, color: ['#e8e4d0'] } },
 };
-const themeImages = t => [t.ground, t.wall, t.pillar, t.low, t.floor, 'arvore', 'moita', 'tombada', 'altar', 'fonte', 'calcada'];
+const themeImages = t => [t.ground, t.wall, t.pillar, t.low, t.floor, 'arvore', 'moita', 'tombada', 'altar', 'fonte', 'chafariz', 'calcada'];
 
+const WALL_UP = 30;			// Quanto o desenho da parede sobe acima do bloco
 const TILE = 20, COLS = 52, ROWS = 34;
 const W = COLS * TILE, H = ROWS * TILE;		// Tamanho do mundo: sempre o mesmo, a câmera é que se adapta
 const WALL_RADIUS = 9;		// Folga dos personagens com a parede (cabe num vão de um bloco)
@@ -209,66 +213,103 @@ class GameMap {
 		return this.cost[this.cell(x, y)] < FAR;
 	}
 
-	// A água mexe, então a fonte é desenhada a cada quadro
+	// A água mexe, então a bacia da fonte é desenhada a cada quadro. O chafariz do meio entra em objects
 	showFountain() {
-		if (this.fountain) drawSprite(img.fonte, Math.floor(ticks / 10) % 4, W / 2, H / 2);
+		if (this.fountain) ctx.drawImage(img.fonte, Math.floor(ticks / 7) % 8 * 140, 0, 140, 140, W / 2 - 70, H / 2 - 74, 140, 140);
 	}
 
-	// O cenário não muda durante a partida: desenha uma vez só, numa imagem guardada
+	// O cenário não muda durante a partida. O que é chão (com as sombras) vira uma imagem só;
+	// o que tem altura vai para objects, porque pode ficar na frente ou atrás dos personagens
 	draw() {
 		const { theme } = this;
-		const image = document.createElement('canvas');
-		image.width = W;
-		image.height = H;
-		const g = image.getContext('2d');
-		g.fillStyle = g.createPattern(img[theme.ground], 'repeat');
-		g.fillRect(0, 0, W, H);
+		const image = newCanvas(W, H), g = image.getContext('2d');
 		const each = f => {
 			for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) f(this.at(c, r), c, r, (c * 7 + r * 13 + c * r) % 4);
-		};
-		// Tiras de desenhos quadrados, um ao lado do outro. (c, r) é o bloco e up quanto o desenho sobe
-		const piece = (name, v, c, r, up = 0) => {
-			const p = img[name], size = p.height;
-			g.drawImage(p, v * size, 0, size, size, Math.round((c + 0.5) * TILE - size / 2), Math.round((r + 0.5) * TILE - size / 2 - up), size, size);
 		};
 		const isTree = t => t === 'T' || (t === 'o' && theme.pillar === 'arvore');
 		const pair = (c, r) => theme.low === 'entulho' && this.at(c, r) === '~' && this.at(c + 1, r) === '~';
 
-		if (this.altar) g.drawImage(img.altar, (W - img.altar.width) / 2, (H - img.altar.height) / 2);
-		if (this.fountain) g.drawImage(img.calcada, (W - img.calcada.width) / 2, (H - img.calcada.height) / 2);
+		g.save();
+		if (LEVELS.findIndex(l => l.map === this.rows) % 2) { // Metade dos levels usa o gramado espelhado
+			g.translate(W, 0);
+			g.scale(-1, 1);
+		}
+		g.fillStyle = g.createPattern(img[theme.ground], 'repeat');
+		g.fillRect(0, 0, W, H);
+		g.restore();
+		if (this.altar) g.drawImage(img.altar, W / 2 - 165, H / 2 - 165);
+		if (this.fountain) g.drawImage(img.calcada, W / 2 - 100, H / 2 - 100);
 		each((t, c, r, v) => {
 			if (t !== ',') return;
-			const onAltar = this.altar && Math.hypot((c + 0.5) * TILE - W / 2, (r + 0.5) * TILE - H / 2) < 155;
-			if (!onAltar) piece(theme.floor, v, c, r);
+			const onAltar = this.altar && Math.hypot((c + 0.5) * TILE - W / 2, (r + 0.5) * TILE - H / 2) < 170;
+			if (!onAltar) g.drawImage(img[theme.floor], v * 30, 0, 30, 30, c * TILE - 5, r * TILE - 5, 30, 30);
 		});
 
-		g.fillStyle = 'rgba(12,30,30,.3)';
-		g.beginPath();
+		// Sombras projetadas para baixo e para a direita, todas juntas para não escurecer onde se cruzam
+		const shadows = newCanvas(W, H), s = shadows.getContext('2d');
+		s.fillStyle = '#0e223a';
+		const slide = (x, y, w, h, dx, dy) => { // Retângulo arrastado na direção da sombra
+			for (let i = 0; i <= 8; i++) s.fillRect(x + dx * i / 8, y + dy * i / 8, w, h);
+		};
 		each((t, c, r) => {
 			const x = c * TILE, y = r * TILE;
-			if (t === '#') g.rect(x + 5, y + 7, TILE, TILE);
-			else if (isTree(t)) g.roundRect(x - 5, y - 1, 38, 36, 18);
-			else if (t === 'o') g.roundRect(x, y + 4, TILE + 10, TILE + 7, 10);
-			else if (t !== 'f' && LOW.includes(t)) g.roundRect(x + 3, y + 4, TILE - 2, TILE - 2, 7);
-		});
-		if (this.fountain) g.arc(W / 2 + 4, H / 2 + 8, 62, 0, Math.PI * 2);
-		g.fill();
-
-		each((t, c, r, v) => {
-			if (t === '#') {
-				const w = (dc, dr) => this.at(c + dc, r + dr) === '#';
-				const mask = w(0, -1) + w(1, 0) * 2 + w(0, 1) * 4 + w(-1, 0) * 8;
-				g.drawImage(img[theme.wall], mask * TILE, v * TILE, TILE, TILE, c * TILE, r * TILE, TILE, TILE);
+			if (t === '#') slide(x, y, TILE, TILE, 13, 8);
+			else if (isTree(t)) {
+				slide(x + 6, y + 8, 7, 6, 14, 9);
+				s.beginPath();
+				s.ellipse(x + 30, y + 20, 27, 17, 0.2, 0, Math.PI * 2);
+				s.fill();
 			}
-			else if (t === 'b') piece('moita', v, c, r, 1);
-			else if (pair(c, r)) g.drawImage(img.tombada, c * TILE - 2, r * TILE - 2);
-			else if (t === '~' && !pair(c - 1, r)) piece(theme.low, v, c, r, theme.low === 'moita' ? 1 : 0);
+			else if (t === 'o') slide(x + 2, y + 3, 16, 14, 20, 12);
+			else if (t !== 'f' && LOW.includes(t)) {
+				s.beginPath();
+				s.ellipse(x + 14, y + 14, 12, 8, 0, 0, Math.PI * 2);
+				s.fill();
+			}
 		});
-		// Copas e colunas por último: são maiores que o bloco
+		if (this.fountain) {
+			s.beginPath();
+			s.arc(W / 2 + 6, H / 2 + 6, 60, 0, Math.PI * 2);
+			s.fill();
+		}
+		g.globalAlpha = 0.36;
+		g.drawImage(shadows, 0, 0);
+
+		// key: linha do chão usada na ordem de profundidade
+		this.objects = [];
+		const add = (image, sx, w, h, x, y, key, more) => this.objects.push({ image, sx, w, h, x, y, key, cx: x + w / 2, alpha: 1, ...more });
+		for (let r = 0; r < ROWS; r++) { // Paredes: cada trecho seguido na linha vira uma peça só, sem emenda
+			for (let c = 0; c < COLS; c++) {
+				if (this.at(c, r) !== '#') continue;
+				let end = c;
+				while (this.at(end, r) === '#') end++;
+				const h = TILE + WALL_UP, strip = newCanvas((end - c) * TILE, h), p = strip.getContext('2d');
+				for (let i = c; i < end; i++) {
+					const w = (dc, dr) => this.at(i + dc, r + dr) === '#';
+					const mask = w(0, -1) + w(1, 0) * 2 + w(0, 1) * 4 + w(-1, 0) * 8;
+					const v = theme.wall === 'sebe' ? i % 4 + r % 4 * 4 : (i * 7 + r * 5 + i * r) % 4;
+					p.drawImage(img[theme.wall], mask * TILE, v * h, TILE, h, (i - c) * TILE, 0, TILE, h);
+				}
+				add(strip, 0, strip.width, h, c * TILE, r * TILE - WALL_UP, (r + 0.5) * TILE);
+				c = end;
+			}
+		}
 		each((t, c, r, v) => {
-			if (isTree(t)) piece('arvore', theme.trees[(c + r * 3) % theme.trees.length], c, r, 3);
-			else if (t === 'o') piece(theme.pillar, v, c, r, 2);
+			const x = (c + 0.5) * TILE, y = (r + 0.5) * TILE;
+			if (isTree(t)) add(img.arvore, theme.trees[(c + r * 3) % theme.trees.length] * 84, 84, 112, x - 42, y - 82, y, { cover: { w: 30, h: 74 } });
+			else if (t === 'o') add(img.coluna, v * 48, 48, 76, x - 24, y - 58, y, { cover: { w: 16, h: 56 } });
+			else if (t === 'b' || (t === '~' && theme.low === 'moita')) add(img.moita, v * 40, 40, 40, x - 20, y - 26, y);
+			else if (pair(c, r)) add(img.tombada, 0, 56, 40, x + 10 - 28, y - 24, y);
+			else if (t === '~' && !pair(c - 1, r)) add(img.entulho, v * 36, 36, 36, x - 18, y - 22, y);
 		});
+		if (this.fountain) add(img.chafariz, 0, 72, 84, W / 2 - 36, H / 2 - 60, H / 2 + 6, { frames: 8 });
 		return image;
 	}
+}
+
+function newCanvas(w, h) {
+	const c = document.createElement('canvas');
+	c.width = w;
+	c.height = h;
+	return c;
 }

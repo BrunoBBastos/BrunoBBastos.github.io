@@ -305,6 +305,7 @@ function startLevel(n) {
 	landed = [];
 	rings = [];
 	glows = [];
+	bits = [];
 	lastKill = null;
 	drops = [];
 	spawnPoints = [];

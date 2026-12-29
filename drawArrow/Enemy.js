@@ -1,3 +1,6 @@
+// Cor dos cacos de cada inimigo, além dos ossos
+const DEBRIS = { soldier: '#d9935a', archer: '#57bfae', lancer: '#9a78d6', mage: '#6f4cb0', knight: '#c8323c' };
+
 class Enemy {
 	constructor(x, y, type = 'soldier') {
 		this.x = this.px = x;
@@ -8,6 +11,9 @@ class Enemy {
 		this.score = 1;
 		this.bonus = 0;			// Velocidade extra dada pela aura do mago
 		this.angle = 0;
+		this.hitAt = -99;		// Última flechada (clarão)
+		this.tall = 48;			// Altura do desenho, para a barra de vida
+		this.debris = ['#ece3c9', '#c9bda8', '#958a8c', DEBRIS[type]];
 		this.phase = Math.floor(random(0, 60));	// Para não marcharem todos no mesmo passo
 	}
 
@@ -80,6 +86,8 @@ class Enemy {
 
 	takeHit(damage) {
 		this.life -= damage;
+		this.hitAt = ticks;
+		if (this.life > 0) burst(this.x, this.y, 22, 6, this.debris, 0.8);
 	}
 
 	knockBack(nx, ny) {
@@ -90,37 +98,35 @@ class Enemy {
 		}
 	}
 
-	// [tira de quadros, número do quadro]
+	// [tabela de quadros, número do quadro]
 	sprite() {
-		return [img.soldier, this.walkFrame()];
+		return ['soldier', this.walkFrame()];
 	}
 
 	walkFrame() {
-		return Math.floor((ticks + this.phase) / 9) % 4;
+		return Math.floor((ticks + this.phase) / 7) % 6;
 	}
 
 	// Aviso desenhado no chão, embaixo de todo mundo
 	showWarning() { }
 
 	show(k) {
-		const x = lerp(this.px, this.x, k), y = lerp(this.py, this.y, k);
-		const [image, frame] = this.sprite();
+		const [x, y] = middle(this, k), [sheet, frame] = this.sprite();
 		this.showShadow(x, y);
-		drawSprite(image, frame, x, y, this.angle);
-		if (this.maxLife > 1 && this.life < this.maxLife) {
-			ctx.fillStyle = '#000';
-			ctx.fillRect(x - 17, y - 34, 34, 6);
-			ctx.fillStyle = '#e02020';
-			ctx.fillRect(x - 16, y - 33, 32 * this.life / this.maxLife, 4);
-		}
+		drawUnit(sheet, frame, x, y, this.angle);
+		const hurt = FLASH - (ticks - this.hitAt);
+		if (hurt > 0 && hurt < FLASH) drawFlash(sheet, frame, x, y, this.angle, '#fff3d6', hurt / FLASH);
+		if (this.maxLife > 1 && this.life < this.maxLife) drawBar(x, y - this.tall, 34, Math.max(this.life, 0) / this.maxLife, '#ff4a3c');
 	}
 
 	showShadow(x, y) {
-		drawShadow(x, y, this.dmt * 0.55);
+		drawShadow(x, y, 11);
 	}
 
 	die() {
 		currentScore += this.score;
+		burst(this.x, this.y, 18, 14, this.debris, 1);
+		dust(this.x, this.y, 5);
 	}
 }
 
@@ -157,12 +163,12 @@ class Archer extends Enemy {
 	}
 
 	sprite() {
-		return [img.archer, this.aiming ? this.aimFrame() : this.walkFrame()];
+		return ['archer', this.aiming ? this.aimFrame() : this.walkFrame()];
 	}
 
 	// Puxa a corda (ou carrega a magia) no último meio segundo antes do tiro
 	aimFrame() {
-		return this.cooldown < seconds(0.5) ? 5 : 4;
+		return this.cooldown < seconds(0.5) ? 7 : 6;
 	}
 }
 
@@ -235,7 +241,7 @@ class Lancer extends Enemy {
 	}
 
 	sprite() {
-		return [img.lancer, this.state === 'windup' ? 4 : this.state === 'thrust' ? 5 : this.walkFrame()];
+		return ['lancer', this.state === 'windup' ? 6 : this.state === 'thrust' ? 7 : this.walkFrame()];
 	}
 
 	showWarning() {
@@ -249,6 +255,7 @@ class Mage extends Archer {
 	constructor(x, y) {
 		super(x, y, 'mage');
 		this.score = 50;
+		this.tall = 72;
 		// Enquanto vive, invoca reforços a cada 5 segundos e meio
 		this.spawnP = addMinionSpawn(this, 5.5, { soldier: 3, archer: 1 });
 	}
@@ -268,7 +275,14 @@ class Mage extends Archer {
 	knockBack() { }
 
 	sprite() {
-		return [img.boss, this.aiming ? this.aimFrame() : this.walkFrame()];
+		return ['boss', this.aiming ? this.aimFrame() - 2 : Math.floor((ticks + this.phase) / 11) % 4];
+	}
+
+	show(k) {
+		super.show(k);
+		// O orbe do cajado brilha mais forte quando vai atirar
+		const [x, y] = middle(this, k), hot = this.aiming && this.cooldown < seconds(0.5);
+		light(x + Math.cos(this.angle + 0.8) * 12, y - 36, hot ? 40 : 24, '90,230,225', hot ? 0.9 : 0.55 + 0.1 * Math.sin(ticks / 12));
 	}
 
 	die() {
@@ -289,6 +303,7 @@ class Knight extends Enemy {
 		this.state = 'walk';
 		this.timer = seconds(1.5);		// Tempo até a primeira investida
 		this.sweepWait = 0;				// Tempo até poder dar outro leque
+		this.tall = 74;
 		this.spawnP = addMinionSpawn(null, 6, { soldier: 1, lancer: 1 });
 	}
 
@@ -426,17 +441,21 @@ class Knight extends Enemy {
 
 	sprite() {
 		switch (this.state) {
-			case 'windup': return [img.knight, 4];
-			case 'charge': return [img.knight, 5 + Math.floor(ticks / 5) % 2];
-			case 'stunned': return [img.knight, 7];
+			case 'windup': return ['knight', 6];
+			case 'charge': return ['knight', 7 + Math.floor(ticks / 4) % 4];
+			case 'stunned': return ['knight', 11];
 			case 'sweepAim':
-			case 'sweep': return [img.knight, 8];
+			case 'sweep': return ['knight', 12];
 		}
-		return [img.knight, this.walkFrame()];
+		return ['knight', this.walkFrame()];
 	}
 
 	showShadow(x, y) {
-		for (const d of [-14, 0, 14, 26]) drawShadow(x + Math.cos(this.angle) * d, y + Math.sin(this.angle) * d, d > 20 ? 7 : 12);
+		// Uma elipse só, comprida na direção do cavalo
+		ctx.fillStyle = SHADE;
+		ctx.beginPath();
+		ctx.ellipse(x + Math.cos(this.angle) * 5 + 4, y + Math.sin(this.angle) * 5 + 1, 32, 12, this.angle, 0, Math.PI * 2);
+		ctx.fill();
 	}
 
 	showWarning() {
@@ -453,26 +472,33 @@ class Knight extends Enemy {
 	}
 
 	show(k) {
+		const swinging = this.state === 'sweepAim' || this.state === 'sweep';
+		const { sweepReach, sweepArc } = this.tune, half = radians(sweepArc) / 2;
+		const a = this.angle + (this.state === 'sweep' ? this.blade : half);
+		// A lança solta aponta para qualquer lado: na frente do cavaleiro ou atrás dele, conforme o ângulo
+		const lance = () => drawUnit('lance', 0, this.x + Math.cos(a) * (sweepReach - 82), this.y + Math.sin(a) * (sweepReach - 82), a, 16);
+		if (this.state === 'sweep') this.showSwing(half);
+		if (swinging && Math.sin(a) < 0) lance();
 		super.show(k);
-		if (this.state === 'sweepAim' || this.state === 'sweep') this.showSweep();
+		if (swinging && Math.sin(a) >= 0) lance();
+		const [x, y] = middle(this, k);
+		if (this.state === 'windup' || this.state === 'charge') light(x + Math.cos(this.angle) * 28, y + Math.sin(this.angle) * 28 - 28, 22, '255,90,50', 0.55);
 		if (this.state !== 'stunned') return;
 		for (let i = 0; i < 3; i++) { // Estrelinhas de tonto
-			const a = ticks / 12 + i * Math.PI * 2 / 3;
-			star(this.x + Math.cos(a) * 17, this.y - 20 + Math.sin(a) * 6, 5, true);
+			const t = ticks / 12 + i * Math.PI * 2 / 3;
+			star(x + Math.cos(t) * 18, y - 50 + Math.sin(t) * 6, 5, true);
 		}
 	}
 
-	showSweep() {
-		const { sweepReach, sweepArc } = this.tune, half = radians(sweepArc) / 2;
-		const a = this.angle + (this.state === 'sweep' ? this.blade : half);
-		if (this.state === 'sweep') {
-			ctx.fillStyle = `rgba(235,245,250,${0.55 * this.timer / seconds(SWEEP_SHOW)})`;
-			ctx.beginPath();
-			ctx.arc(this.x, this.y, sweepReach, this.angle - half, this.angle + half);
-			ctx.arc(this.x, this.y, sweepReach * 0.45, this.angle + half, this.angle - half, true);
-			ctx.fill();
-		}
-		drawSprite(img.lance, 0, this.x, this.y, a, sweepReach - 40);
+	// O rastro do leque, clarão que some rápido
+	showSwing(half) {
+		const { sweepReach } = this.tune, y = this.y - 12, t = this.timer / seconds(SWEEP_SHOW);
+		ctx.fillStyle = `rgba(255,246,226,${0.7 * t})`;
+		ctx.beginPath();
+		ctx.arc(this.x, y, sweepReach, this.angle - half, this.angle + half);
+		ctx.arc(this.x, y, sweepReach * 0.5, this.angle + half, this.angle - half, true);
+		ctx.fill();
+		light(this.x + Math.cos(this.angle) * 50, y + Math.sin(this.angle) * 50, 80, '255,210,150', 0.5 * t);
 	}
 
 	die() {

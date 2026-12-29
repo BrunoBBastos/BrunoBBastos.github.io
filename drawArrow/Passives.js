@@ -7,14 +7,12 @@ class SkillDrop {
 	}
 
 	show() {
-		const y = this.y + Math.sin(ticks / 14 + this.x) * 2;
-		// Brilho pulsando, para não sumir no cenário
-		ctx.fillStyle = `rgba(255,236,130,${0.28 + 0.14 * Math.sin(ticks / 12)})`;
-		ctx.beginPath();
-		ctx.arc(this.x, y, 19, 0, Math.PI * 2);
-		ctx.fill();
-		drawShadow(this.x, this.y + 6, 10);
-		drawSprite(img.drop, SKILLS.indexOf(this.skill), this.x, y);
+		// Flutua acima do chão, com um facho de luz para não sumir no cenário
+		const up = 14 + Math.sin(ticks / 14 + this.x) * 2.5, x = Math.round(this.x);
+		drawShadow(x, this.y, 9 - up / 10);
+		light(x, this.y - up, 34, '255,220,120', 0.42 + 0.12 * Math.sin(ticks / 12));
+		light(x, this.y, 16, '255,220,120', 0.3);
+		drawSprite(img.drop, SKILLS.indexOf(this.skill), x, Math.round(this.y - up));
 	}
 }
 

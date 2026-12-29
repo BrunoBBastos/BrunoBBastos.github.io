@@ -1,16 +1,14 @@
 const TICK = 1000 / 60;			// O jogo anda sempre a 60 passos por segundo, em qualquer monitor
 const UI_W = 800, UI_H = 600;		// Área das telas e botões, no meio da janela
 const FREEZE_TIME = 3000;		// Quanto a tela fica parada depois de morrer ou vencer
-const YELLOW = '#ffd300', GRAY = '#828282', ORANGE = '#ffa812';
+const YELLOW = '#ffd75e', GRAY = '#d8d5c6', ORANGE = '#ffb347';
 
-const ctx = canvas.getContext('2d', { alpha: false });
+const screen = canvas.getContext('2d', { alpha: false });
+let ctx = screen;		// Onde se desenha agora: na tela ou na imagem do mundo (Scene.js)
 const img = {};
 
-// Cada personagem é uma tira horizontal de quadros; esta é a largura de um quadro
-const FRAME = {
-	player: 36, soldier: 36, archer: 36, lancer: 96, boss: 48, knight: 92,
-	arrow: 34, arrowMagic: 34, arrowEnemy: 34, shield: 48, alert: 26, icons: 22, drop: 30, fonte: 132, lance: 80,
-};
+// Ícones: tiras de quadros quadrados ou não; esta é a largura de um quadro
+const FRAME = { alert: 26, icons: 22, drop: 30 };
 
 // Estado da partida (startLevel, em Level.js, zera tudo)
 const view = { w: W, h: H };				// Quanto do mundo aparece na janela
@@ -20,12 +18,14 @@ const MIN_VIEW_W = 520, MIN_VIEW_H = 480;
 let player, enemies = [], arrows = [], enemyArrows = [], drops = [], spawnPoints = [], map;
 let landed = [], rings = [], glows = [];	// Só visual: flechas fincadas, onda do escudo e brilho do encanto
 let shake = 0;
+const FLASH = 7;				// Passos do clarão em quem levou uma flechada
 let lastKill = null;			// Último inimigo abatido e a flecha que pegou nele
 let level = 0, playing = 0;		// Próximo level a jogar e level da partida atual
 let wave = 0, waveTimer = 0, dropTimer = 0;
 let currentScore = 0, enemiesK = 0, hits = 0, skillsPicked = 0, arrowsFired = 0;
 let result = null;
 
+const SCENIC = ['intro', 'menu', 'levels'];	// Telas com o cenário do próximo level ao fundo
 let mode = 'intro';				// intro, menu, levels, play, paused, frozen, end
 let modeSince = 0;
 let ticks = 0;
@@ -44,7 +44,7 @@ const seconds = s => Math.round(s * 60);
 
 async function preload() {
 	// Só carrega os temas que alguma área usa
-	const names = [...new Set([...AREAS.flatMap(a => themeImages(THEMES[a.theme])), ...Object.keys(FRAME)])];
+	const names = [...new Set([...AREAS.flatMap(a => themeImages(THEMES[a.theme])), ...Object.keys(FRAME), ...Object.keys(SHEETS)])];
 	await Promise.all([
 		document.fonts.load('48px manaspc').catch(() => { }),
 		...names.map(n => {
@@ -57,6 +57,7 @@ async function preload() {
 }
 
 preload().then(() => {
+	showcase();
 	resize();
 	addEventListener('resize', resize);
 	setMode('intro');
@@ -110,6 +111,9 @@ function frame(now) {
 		if (mode === 'play') tick();
 	}
 	if (mode === 'frozen' && now - modeSince > FREEZE_TIME) setMode('end');
+	if (SCENIC.includes(mode)) { // Nos menus o cenário fica vivo ao fundo
+		if (++ticks % 2) dirty = true;
+	}
 	if (mode === 'play' || dirty) {
 		dirty = false;
 		render(mode === 'play' ? pending / TICK : 1);
@@ -129,6 +133,8 @@ function tick() {
 	removeIf(landed, a => --a.stuck <= 0);
 	removeIf(rings, w => ++w.age > 24);
 	removeIf(glows, g => ++g.age > GLOW_TIME);
+	updateBits();
+	updateCovers();
 	if (shake > 0) shake--;
 
 	for (const e of enemies) {
@@ -151,12 +157,19 @@ function tick() {
 // Telas
 
 function setMode(m) {
+	if (SCENIC.includes(m) && !SCENIC.includes(mode)) showcase();
 	mode = m;
 	modeSince = performance.now();
 	if (m !== 'play') input.release();
 	pending = 0;
 	setTouch(isTouch);
 	btnPause.className = m === 'paused' ? 'resume' : '';
+}
+
+// Cenário vazio, com o player parado de frente
+function showcase() {
+	startLevel(level);
+	player.angle = player.pose.legsAngle = 1.1;
 }
 
 function play(n) {
@@ -289,12 +302,11 @@ function write(text, x, y, size, { color = GRAY, outline, weight = 7, align = 'c
 	const lines = text.split('\n'), step = size * 1.3;
 	y -= (lines.length - 1) * step / 2;
 	for (const line of lines) {
-		if (outline) {
-			ctx.strokeStyle = outline;
-			ctx.lineWidth = weight;
-			ctx.lineJoin = 'round';
-			ctx.strokeText(line, x, y);
-		}
+		// Contorno escuro para ler por cima do cenário, ou a cor de quem está com o mouse em cima
+		ctx.strokeStyle = outline || 'rgba(10,14,34,.85)';
+		ctx.lineWidth = outline ? weight : size * 0.22;
+		ctx.lineJoin = 'round';
+		ctx.strokeText(line, x, y);
 		ctx.fillText(line, x, y);
 		y += step;
 	}
@@ -309,30 +321,32 @@ function drawSprite(image, frame, x, y, angle = 0, dx = 0) {
 	ctx.restore();
 }
 
-function drawShadow(x, y, r) {
-	ctx.fillStyle = 'rgba(16,40,34,.35)';
-	ctx.beginPath();
-	ctx.ellipse(x + 1, y + 4, r * 1.1, r, 0, 0, Math.PI * 2);
+// Avisos vermelhos no chão: por onde o golpe vai passar
+function paintWarning() {
+	const on = ticks % 10 < 5;
+	ctx.fillStyle = `rgba(255,52,36,${on ? 0.4 : 0.24})`;
 	ctx.fill();
+	ctx.strokeStyle = `rgba(255,120,84,${on ? 0.95 : 0.6})`;
+	ctx.lineWidth = 1.5;
+	ctx.stroke();
 }
 
-// Faixa vermelha no chão mostrando por onde o golpe vai passar
 function drawLane(x, y, angle, from, to, half) {
 	ctx.save();
 	ctx.translate(x, y);
 	ctx.rotate(angle);
-	ctx.fillStyle = `rgba(255,50,30,${ticks % 10 < 5 ? 0.42 : 0.24})`;
-	ctx.fillRect(from, -half, to - from, half * 2);
+	ctx.beginPath();
+	ctx.rect(from, -half, to - from, half * 2);
 	ctx.restore();
+	paintWarning();
 }
 
-// Leque vermelho no chão, o aviso do golpe de perto
 function drawFan(x, y, angle, reach, arc) {
-	ctx.fillStyle = `rgba(255,50,30,${ticks % 10 < 5 ? 0.42 : 0.24})`;
 	ctx.beginPath();
 	ctx.moveTo(x, y);
 	ctx.arc(x, y, reach, angle - arc / 2, angle + arc / 2);
-	ctx.fill();
+	ctx.closePath();
+	paintWarning();
 }
 
 // Telas e botões são desenhados numa área de 800x600, ampliada ou reduzida para caber na janela
@@ -346,9 +360,8 @@ function render(k) {
 	ctx.imageSmoothingEnabled = false;	// Pixel art nítida
 	ctx.fillStyle = '#000';
 	ctx.fillRect(0, 0, view.w, view.h);
-	if (mode === 'play' || mode === 'paused' || mode === 'frozen' || mode === 'end') {
-		renderGame(k);
-	}
+	if (SCENIC.includes(mode)) showWorld(renderWorld(1));
+	else renderGame(k);
 	ctx.save();
 	ctx.translate(uiX(), uiY());
 	ctx.scale(uiScale(), uiScale());
@@ -358,6 +371,7 @@ function render(k) {
 }
 
 function renderGame(k) {
+	const offset = renderWorld(k);
 	ctx.save();
 	if (drunk) {
 		const t = ticks / 60;
@@ -366,30 +380,7 @@ function renderGame(k) {
 		ctx.scale(1.1 + Math.sin(t * 0.6) * 0.03, 1.1 + Math.cos(t * 0.7) * 0.03);
 		ctx.translate(-view.w / 2 + Math.sin(t * 1.3) * 10, -view.h / 2 + Math.cos(t) * 8);
 	}
-	// Arredonda para o pixel da tela, senão a pixel art treme quando a câmera anda
-	const snap = v => Math.round(v * scale) / scale;
-	ctx.translate(-snap(lerp(camera.px, camera.x, k)), -snap(lerp(camera.py, camera.y, k)));
-	if (shake > 0) ctx.translate(Math.sin(ticks * 2.1) * shake / 4, Math.cos(ticks * 2.7) * shake / 4);
-	ctx.drawImage(map.image, 0, 0);
-	map.showFountain();
-	for (const e of enemies) e.showWarning();
-	for (const d of drops) d.show();
-	for (const a of landed) {
-		ctx.globalAlpha = Math.min(a.stuck / 20, 1);
-		a.show(1);
-	}
-	ctx.globalAlpha = 1;
-	for (const e of enemies) e.show(k);
-	player.show(k);
-	for (const a of arrows) a.show(k);
-	for (const a of enemyArrows) a.show(k);
-	for (const w of rings) {
-		ctx.strokeStyle = `rgba(154,212,255,${1 - w.age / 24})`;
-		ctx.lineWidth = 5;
-		ctx.beginPath();
-		ctx.arc(w.x, w.y, 22 + w.age * 4, 0, Math.PI * 2);
-		ctx.stroke();
-	}
+	showWorld(offset);
 	ctx.restore();
 
 	if (drunk) { // Visão dupla
@@ -435,16 +426,18 @@ function star(x, y, size, on) {
 	ctx.fill();
 }
 
-function shade() {
-	ctx.fillStyle = 'rgba(0,0,0,.72)';
+function shade(alpha = 0.66) {
+	ctx.fillStyle = `rgba(10,14,34,${alpha})`;
 	ctx.fillRect(-uiX() / uiScale(), -uiY() / uiScale(), view.w / uiScale(), view.h / uiScale());
 }
 
 const screens = {
 	intro() {
+		shade(0.35);
 		write('DRAW\nARROW', UI_W / 2, UI_H / 2, 80, { color: YELLOW });
 	},
 	menu() {
+		shade(0.6);
 		write(levelName(level), UI_W / 2, 146, 20, { color: YELLOW });
 		write(isTouch
 			? 'Mover: arraste no lado esquerdo\nAtirar: puxe e solte no lado direito\nSegurar 1 segundo = tiro mais forte\nPegue skills no chão e toque nos botões para usar'
@@ -457,10 +450,11 @@ const screens = {
 			ctx.scale(2, 2);
 			drawSprite(img.icons, i, 0, 0);
 			ctx.restore();
-			write(`${s.name}${s.key && !isTouch ? ` (${s.key})` : ''}\n${s.hint}`, x, y + 16, 18, { color: '#b8b8b8' });
+			write(`${s.name}${s.key && !isTouch ? ` (${s.key})` : ''}\n${s.hint}`, x, y + 16, 18, { color: '#c9d3dc' });
 		});
 	},
 	levels() {
+		shade(0.6);
 		write('Score: ' + score.reduce((a, b) => a + b), UI_W / 2, 80, 40, { color: YELLOW });
 		AREAS.forEach((a, i) => write(a.name, areaX(i * LEVELS_PER_AREA), 180, 32, { color: '#fff' }));
 		score.forEach((s, i) => s && write(String(s), areaX(i) + 105, 265 + i % LEVELS_PER_AREA * 85, 20, { color: YELLOW, align: 'left' }));
